@@ -23,11 +23,11 @@ const catalogue = [
 ];
 
 const testmotorApps = [
-    { appId: "an-v2", mainFormId: "AN" },
-    { appId: "fa-v3", mainFormId: "FA" },
-    { appId: "fa-v5", mainFormId: "FA" },
-    { appId: "es-v2", mainFormId: "ES" },
-    { appId: "varselplanoppstart-v4", mainFormId: "Planvarsel" }
+    { appId: "dibk/an-v2", mainFormId: "AN" },
+    { appId: "dibk/fa-v3", mainFormId: "FA" },
+    { appId: "dibk/fa-v5", mainFormId: "FA" },
+    { appId: "dibk/es-v2", mainFormId: "ES" },
+    { appId: "dibk/varselplanoppstart-v4", mainFormId: "Planvarsel" }
 ];
 
 /**
@@ -41,7 +41,7 @@ function compare(overrides = {}) {
         catalogue,
         testmotorApps,
         formDataTypesOnDisk: new Set(["HoeringOgOffentligEttersynUttalelse"]),
-        subformFileCounts: new Map([[subformKey("es-v2", "GjennomfoeringsplanDataV7"), 1]]),
+        subformFileCounts: new Map([[subformKey("dibk/es-v2", "GjennomfoeringsplanDataV7"), 1]]),
         ...overrides
     });
 }
@@ -58,7 +58,25 @@ function sourceFor(drift, appName) {
 }
 
 test("names an app the testmotor holds that the catalogue does not", () => {
-    assert.deepEqual(compare().unknownToCatalogue, [{ appId: "varselplanoppstart-v4", mainFormId: "Planvarsel" }]);
+    assert.deepEqual(compare().unknownToCatalogue, [{ appId: "dibk/varselplanoppstart-v4", mainFormId: "Planvarsel" }]);
+});
+
+test("names another org's app of the same name as unknown, and credits it to nothing in the catalogue", () => {
+    // The testmotor holds hb/et-v4 as well as dibk/et-v4. Matched on the app name alone, hb/fa-v5 would pass for dibk/fa-v5.
+    const drift = compare({
+        testmotorApps: [
+            { appId: "hb/fa-v5", mainFormId: "Ferdigattest" },
+            { appId: "hb/es-v2", mainFormId: "ES" }
+        ]
+    });
+
+    assert.deepEqual(
+        drift.unknownToCatalogue.map((app) => app.appId),
+        ["hb/fa-v5", "hb/es-v2"]
+    );
+    assert.equal(sourceFor(drift, "fa-v5"), "none");
+    assert.deepEqual(drift.disagreements, []);
+    assert.equal(drift.subformCoverage[0].source, "none");
 });
 
 test("says where each app's examples come from", () => {
@@ -80,7 +98,7 @@ test("does not credit a disk folder that two apps claim", () => {
     // A folder named FA cannot say whether it is fa-v3's or fa-v5's, so it counts for neither, the same rule
     // getJsonExampleData applies, so this report matches what the dashboard actually shows.
     const drift = compare({
-        testmotorApps: [{ appId: "an-v2", mainFormId: "AN" }],
+        testmotorApps: [{ appId: "dibk/an-v2", mainFormId: "AN" }],
         formDataTypesOnDisk: new Set(["FA"])
     });
 
@@ -101,7 +119,7 @@ test("reports the two filing one app under different data types", () => {
     // The finding that would actually break something: the catalogue's data type is where the dashboard looks, and
     // the testmotor's is where the examples arrive.
     const drift = compare({
-        testmotorApps: [{ appId: "fa-v5", mainFormId: "Ferdigattest" }]
+        testmotorApps: [{ appId: "dibk/fa-v5", mainFormId: "Ferdigattest" }]
     });
 
     assert.deepEqual(drift.disagreements, [{ appOwner: "dibk", appName: "fa-v5", catalogue: "FA", testmotor: "Ferdigattest" }]);
@@ -118,7 +136,7 @@ test("credits a subform to the testmotor under an app it holds files for", () =>
 });
 
 test("names a declared subform with no example file under an app declaring it", () => {
-    const drift = compare({ subformFileCounts: new Map([[subformKey("es-v2", "GjennomfoeringsplanDataV7"), 0]]) });
+    const drift = compare({ subformFileCounts: new Map([[subformKey("dibk/es-v2", "GjennomfoeringsplanDataV7"), 0]]) });
 
     assert.deepEqual(drift.subformCoverage, [
         { appName: "es-v2", subformAppName: "gjennomfoeringsplan-v7", dataType: "GjennomfoeringsplanDataV7", source: "none" }
@@ -143,13 +161,13 @@ test("gives a subform an entry under each app declaring it, since each holds its
 
 test("does not credit a subform under an app the testmotor does not hold", () => {
     // getJsonExampleData asks nothing for such an app, so whatever a count says, the dashboard shows nothing.
-    const drift = compare({ testmotorApps: [{ appId: "an-v2", mainFormId: "AN" }] });
+    const drift = compare({ testmotorApps: [{ appId: "dibk/an-v2", mainFormId: "AN" }] });
 
     assert.equal(drift.subformCoverage[0].source, "none");
 });
 
 test("says so when a subform could not be checked, rather than calling it missing", () => {
-    const drift = compare({ subformErrors: new Map([[subformKey("es-v2", "GjennomfoeringsplanDataV7"), "answered 500"]]) });
+    const drift = compare({ subformErrors: new Map([[subformKey("dibk/es-v2", "GjennomfoeringsplanDataV7"), "answered 500"]]) });
 
     assert.deepEqual(drift.subformCoverage, [
         {

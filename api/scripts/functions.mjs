@@ -10,7 +10,7 @@ import { BodyTooLargeError, readBoundedJson, readBoundedText } from "../utils/bo
 import { compileXmlSchema, convertXmlToJson } from "../utils/xmlToJsonConverter.mjs";
 import { exampleDataDir, readExampleFilesFromDisk } from "../utils/exampleFiles.mjs";
 import { extractNugetPackageVersion, latestStableVersion } from "../utils/nugetPackageVersion.mjs";
-import { fetchTestmotorApps, fetchTestmotorFormXml, fetchTestmotorSubformXml } from "../utils/testmotorClient.mjs";
+import { fetchTestmotorApps, fetchTestmotorFormXml, fetchTestmotorSubformXml, testmotorAppId } from "../utils/testmotorClient.mjs";
 import { isTransientError, isTransientStatus, noteTransientFailure } from "../utils/cache.mjs";
 import { createConcurrencyLimiter } from "../utils/concurrencyLimiter.mjs";
 import { extractAltinnAppFrontendVersions } from "../utils/altinnAppFrontendVersions.mjs";
@@ -836,9 +836,10 @@ function convertExampleFile({ scope, dataType, name, contents, schema }) {
  * @returns {Promise<{files: Array<{name: string, contents: string}>, error: string|null}>}
  */
 async function readMainFormExampleFiles(app, { testmotorApps, testmotorError }) {
-    if (testmotorApps?.some((entry) => entry.appId === app.appName)) {
+    const appId = testmotorAppId(app);
+    if (testmotorApps?.some((entry) => entry.appId === appId)) {
         try {
-            return { files: await fetchTestmotorFormXml(app.appName), error: null };
+            return { files: await fetchTestmotorFormXml(appId), error: null };
         } catch (error) {
             log.error({
                 scope: `${app.appOwner}/${app.appName}`,
@@ -960,9 +961,10 @@ async function subformExampleEntry(app, dataType, { testmotorApps, testmotorErro
     }
 
     let files = [];
-    if (testmotorApps.some((entry) => entry.appId === appName)) {
+    const appId = testmotorAppId(app);
+    if (testmotorApps.some((entry) => entry.appId === appId)) {
         try {
-            files = await fetchTestmotorSubformXml(appName, dataType);
+            files = await fetchTestmotorSubformXml(appId, dataType);
         } catch (error) {
             log.error({ scope, category: "Testmotor subform examples not fetched", message: dataType, detail: error.message });
             return { appOwner, appName, dataType, error: error.message, files: [] };

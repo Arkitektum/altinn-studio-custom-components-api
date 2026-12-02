@@ -14,7 +14,7 @@ import { isTransientError, noteTransientFailure } from "./cache.mjs";
  */
 
 /** Where the testmotor lives when nothing says otherwise. Overridable so a test, or a local instance, can be pointed at instead. */
-const DEFAULT_TESTMOTOR_URL = "https://app-ftpb-testmotor.azurewebsites.net";
+const DEFAULT_TESTMOTOR_URL = "https://testmotor.ft-test.dibk.no";
 
 // The base url is given as a function, so it is read on every request rather than once at import. That is what lets a test move the host between cases.
 // The cache and the timeout are read once, when this module is first imported, which the entry points do only after loading dotenv. They are the same settings the rest of the API uses, so CACHE_TTL_MS=0 turns off the client's cache too, and an edit on the testmotor shows as soon as the endpoints ask again.
@@ -46,11 +46,23 @@ export function clearTestmotorCache() {
 }
 
 /**
+ * The id the testmotor knows a catalogue app by: `{org}/{appName}`, as Altinn names it.
+ *
+ * The org is part of it because the app name alone is not unique there: `dibk/et-v4` and `hb/et-v4` are different apps.
+ *
+ * @param {{appOwner: string, appName: string}} app - A catalogue entry.
+ * @returns {string} E.g. "dibk/fa-v5".
+ */
+export function testmotorAppId(app) {
+    return `${app.appOwner}/${app.appName}`;
+}
+
+/**
  * The apps the testmotor holds example data for, each with the data type its main form is filed under.
  *
- * Note that `mainFormId` is not unique: `fa-v3` and `fa-v5` are both filed under `FA` and hold different data. The app id is the key that identifies example data; the data type alone does not.
+ * Note that `mainFormId` is not unique: `dibk/fa-v3` and `dibk/fa-v5` are both filed under `FA` and hold different data. The app id is the key that identifies example data; the data type alone does not.
  *
- * @returns {Promise<Array<{appId: string, mainFormId: string}>>} The apps, in the order the testmotor answers them.
+ * @returns {Promise<Array<{appId: string, org: string, appName: string, mainFormId: string}>>} The apps, in the order the testmotor answers them.
  * @throws {Error} If the testmotor could not be reached or did not answer a list.
  */
 export function fetchTestmotorApps() {
@@ -60,7 +72,7 @@ export function fetchTestmotorApps() {
 /**
  * One app's example form files, in the order the testmotor answers them.
  *
- * @param {string} appId - The app to fetch example files for, e.g. "fa-v5".
+ * @param {string} appId - The app to fetch example files for, as `testmotorAppId` gives it, e.g. "dibk/fa-v5".
  * @returns {Promise<Array<{name: string, contents: string}>>} The example files. Empty when the testmotor holds none for this app.
  * @throws {Error} If the testmotor could not be reached or did not answer a list.
  */
@@ -73,7 +85,7 @@ export function fetchTestmotorFormXml(appId) {
  *
  * The app matters and not only the data type: the testmotor files subform examples per app, and DispensasjonssoeknadDataV1 holds different files under disp-v1 and fts-v1.
  *
- * @param {string} appId - The app that declares the subform, e.g. "disp-v1".
+ * @param {string} appId - The app that declares the subform, as `testmotorAppId` gives it, e.g. "dibk/disp-v1".
  * @param {string} dataType - The subform's data type, e.g. "DispensasjonssoeknadDataV1".
  * @returns {Promise<Array<{name: string, contents: string}>>} The example files, named without the `.xml`. Empty when the app holds none for this data type.
  * @throws {Error} If the testmotor could not be reached, or a file could not be downloaded. The message names the file.

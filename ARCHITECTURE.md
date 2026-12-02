@@ -115,18 +115,18 @@ Every outbound request (Altinn Studio, npm, GitHub, NuGet and the testmotor) is 
 
 ### FtPB testmotor
 
-`api/utils/testmotorClient.mjs` reads the main form and subform example data from `TESTMOTOR_URL` (default `https://app-ftpb-testmotor.azurewebsites.net`). No token is sent, and every endpoint it reads is open.
+`api/utils/testmotorClient.mjs` reads the main form and subform example data from `TESTMOTOR_URL` (default `https://testmotor.ft-test.dibk.no`). No token is sent, and every endpoint it reads is open.
 
-| Endpoint                                 | Answers                                                                                                                   |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/altinn-app`                    | The apps it holds data for, and each one's main form data type.                                                           |
-| `GET /api/xml/{appId}`                   | That app's example files, contents and all.                                                                               |
-| `GET /api/attachment/{appId}`            | That app's attachment types, each with the names of its predefined files. Subforms are among them, under their data type. |
-| `GET /api/attachment/{appId}/{dataType}` | One predefined file, named by a `fileName` request header, answered as the XML itself.                                    |
+| Endpoint                                         | Answers                                                                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/altinn-app`                            | The apps it holds data for, and each one's main form data type.                                                                       |
+| `GET /api/xml/{org}/{appName}`                   | That app's example files, contents and all, wrapped as `{ lang, isFallback, files }`. No `lang` is sent, so they are the Bokmål ones. |
+| `GET /api/attachment/{org}/{appName}`            | That app's attachment types, each with the names of its predefined files. Subforms are among them, under their data type.             |
+| `GET /api/attachment/{org}/{appName}/{dataType}` | One predefined file, named by a `fileName` request header, answered as the XML itself.                                                |
 
 The testmotor serves the copy the DiBK test team maintains on an Azure file share, and re-stamps the date fields on every request with a date ten days out, so examples with date rules (such as a ferdigattest's `bekreftelseInnen` and `utfoertInnen`) stay valid.
 
-It is keyed by app id: `fa-v3` and `fa-v5` are both filed under the data type `FA` and hold different files, so `/api/exampleData` names the app on each entry. Subforms are keyed by app id too, since the same subform can hold different files under different apps (`DispensasjonssoeknadDataV1` under `disp-v1` and `fts-v1`). Each app gets an entry per subform it declares, read through that app and validated against the schema in that app's repository.
+It is keyed by app id, which is `{org}/{appName}` as in Altinn, built from a catalogue app's `appOwner` and `appName` (`testmotorAppId`). The org is part of it because the app name alone is not unique there (`dibk/et-v4` and `hb/et-v4`). The data type is not unique either: `fa-v3` and `fa-v5` are both filed under `FA` and hold different files, so `/api/exampleData` names the app on each entry. Subforms are keyed by app id too, since the same subform can hold different files under different apps (`DispensasjonssoeknadDataV1` under `disp-v1` and `fts-v1`). Each app gets an entry per subform it declares, read through that app and validated against the schema in that app's repository.
 
 Answers are reused for `CACHE_TTL_MS` and requests are abandoned after `REQUEST_TIMEOUT_MS`, as for every other upstream. File names arrive as bare stems (`01_Maksimumsversjon.xml` on the share becomes `Maksimumsversjon`) in the order the testmotor answers them. If the testmotor cannot be reached, the affected entries carry the reason in `error`, so the dashboard can tell "no examples" from "could not fetch the examples".
 

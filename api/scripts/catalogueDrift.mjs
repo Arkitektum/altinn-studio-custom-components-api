@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import altinnStudioApps from "../data/altinnStudioApps.mjs";
 
 // Utils
-import { fetchTestmotorApps, fetchTestmotorSubformXml } from "../utils/testmotorClient.mjs";
+import { fetchTestmotorApps, fetchTestmotorSubformXml, testmotorAppId } from "../utils/testmotorClient.mjs";
 import { hasExampleFilesOnDisk } from "../utils/exampleFiles.mjs";
 
 /**
@@ -43,7 +43,7 @@ import { hasExampleFilesOnDisk } from "../utils/exampleFiles.mjs";
  *
  * @param {Object} params
  * @param {Array<Object>} params.catalogue - The tracked apps, as in `altinnStudioApps.mjs`.
- * @param {Array<{appId: string, mainFormId: string}>} params.testmotorApps - What the testmotor holds.
+ * @param {Array<{appId: string, mainFormId: string}>} params.testmotorApps - What the testmotor holds, `appId` being `{org}/{appName}`.
  * @param {Set<string>} params.formDataTypesOnDisk - Data types with files under `forms/`.
  * @param {Map<string, number>} params.subformFileCounts - How many files the testmotor holds per subform under each
  *   app it was asked about, keyed by `subformKey`. A pair it was not asked about is absent.
@@ -56,8 +56,9 @@ import { hasExampleFilesOnDisk } from "../utils/exampleFiles.mjs";
  * }}
  */
 export function compareCatalogueWithTestmotor({ catalogue, testmotorApps, formDataTypesOnDisk, subformFileCounts, subformErrors = new Map() }) {
+    // Keyed by the testmotor's {org}/{appName}, since the app name alone is not unique there (dibk/et-v4 and hb/et-v4).
     const heldByTestmotor = new Map(testmotorApps.map((app) => [app.appId, app.mainFormId]));
-    const catalogueAppNames = new Set(catalogue.map((app) => app.appName));
+    const catalogueAppIds = new Set(catalogue.map(testmotorAppId));
 
     // How many catalogue apps claim each data type. A forms/ folder is named after the data type rather than the
     // app, so it only counts as an app's example data when that app is the only one claiming it, the same rule
@@ -69,7 +70,7 @@ export function compareCatalogueWithTestmotor({ catalogue, testmotorApps, formDa
 
     const coverage = catalogue.map((app) => {
         let source = "none";
-        if (heldByTestmotor.has(app.appName)) {
+        if (heldByTestmotor.has(testmotorAppId(app))) {
             source = "testmotor";
         } else if (formDataTypesOnDisk.has(app.dataType) && claimsPerDataType.get(app.dataType) === 1) {
             source = "disk";
@@ -78,22 +79,27 @@ export function compareCatalogueWithTestmotor({ catalogue, testmotorApps, formDa
     });
 
     const disagreements = catalogue
-        .filter((app) => heldByTestmotor.has(app.appName) && heldByTestmotor.get(app.appName) !== app.dataType)
-        .map((app) => ({ appOwner: app.appOwner, appName: app.appName, catalogue: app.dataType, testmotor: heldByTestmotor.get(app.appName) }));
+        .filter((app) => heldByTestmotor.has(testmotorAppId(app)) && heldByTestmotor.get(testmotorAppId(app)) !== app.dataType)
+        .map((app) => ({
+            appOwner: app.appOwner,
+            appName: app.appName,
+            catalogue: app.dataType,
+            testmotor: heldByTestmotor.get(testmotorAppId(app))
+        }));
 
-    const unknownToCatalogue = testmotorApps.filter((app) => !catalogueAppNames.has(app.appId));
+    const unknownToCatalogue = testmotorApps.filter((app) => !catalogueAppIds.has(app.appId));
 
     // One entry per subform under each app declaring it, because that is how the testmotor files them and how
     // getJsonExampleData serves them. An app the testmotor does not hold has no subform examples either, the same rule
     // getJsonExampleData applies.
     const subformCoverage = catalogue.flatMap((app) =>
         (app.subForms ?? []).map((subForm) => {
-            const key = subformKey(app.appName, subForm.dataType);
+            const key = subformKey(testmotorAppId(app), subForm.dataType);
             const entry = { appName: app.appName, subformAppName: subForm.appName, dataType: subForm.dataType };
             if (subformErrors.has(key)) {
                 return { ...entry, source: "error", error: subformErrors.get(key) };
             }
-            const held = heldByTestmotor.has(app.appName) && (subformFileCounts.get(key) ?? 0) > 0;
+            const held = heldByTestmotor.has(testmotorAppId(app)) && (subformFileCounts.get(key) ?? 0) > 0;
             return { ...entry, source: held ? "testmotor" : "none" };
         })
     );
@@ -104,12 +110,12 @@ export function compareCatalogueWithTestmotor({ catalogue, testmotorApps, formDa
 /**
  * How a subform under one app is keyed in the counts and errors passed to compareCatalogueWithTestmotor.
  *
- * @param {string} appName - The app declaring the subform.
+ * @param {string} appId - The app declaring the subform, as `testmotorAppId` gives it, e.g. "dibk/disp-v1".
  * @param {string} dataType - The subform's data type.
  * @returns {string}
  */
-export function subformKey(appName, dataType) {
-    return `${appName}|${dataType}`;
+export function subformKey(appId, dataType) {
+    return `${appId}|${dataType}`;
 }
 
 /**
@@ -124,17 +130,17 @@ export function subformKey(appName, dataType) {
 async function countSubformFiles(testmotorApps) {
     const held = new Set(testmotorApps.map((app) => app.appId));
     const pairs = altinnStudioApps
-        .filter((app) => held.has(app.appName))
-        .flatMap((app) => (app.subForms ?? []).map((subForm) => [app.appName, subForm.dataType]));
+        .filter((app) => held.has(testmotorAppId(app)))
+        .flatMap((app) => (app.subForms ?? []).map((subForm) => [testmotorAppId(app), subForm.dataType]));
 
     const subformFileCounts = new Map();
     const subformErrors = new Map();
     await Promise.all(
-        pairs.map(async ([appName, dataType]) => {
+        pairs.map(async ([appId, dataType]) => {
             try {
-                subformFileCounts.set(subformKey(appName, dataType), (await fetchTestmotorSubformXml(appName, dataType)).length);
+                subformFileCounts.set(subformKey(appId, dataType), (await fetchTestmotorSubformXml(appId, dataType)).length);
             } catch (error) {
-                subformErrors.set(subformKey(appName, dataType), error.message);
+                subformErrors.set(subformKey(appId, dataType), error.message);
             }
         })
     );

@@ -431,10 +431,11 @@ const INVALID_XML = `<?xml version="1.0" encoding="utf-8"?><skjema><ukjentFelt>n
  * downloaded by the `fileName` header, with a 404 for a name it does not hold. Every testmotor request is recorded.
  *
  * @param {Object} options
- * @param {Array<{appId: string, mainFormId: string}>} [options.apps] - What /api/altinn-app answers.
- * @param {Object<string, Array<{name: string, contents: string}>>} [options.xmlByApp] - What /api/xml/{appId} answers.
+ * @param {Array<{appId: string, mainFormId: string}>} [options.apps] - What /api/altinn-app answers, `appId` being `{org}/{appName}`.
+ * @param {Object<string, Array<{name: string, contents: string}>>} [options.xmlByApp] - Per `{org}/{appName}`, the files
+ *   /api/xml/{org}/{appName} answers, wrapped as the testmotor wraps them.
  * @param {Object<string, Object<string, Array<{fileName: string, contents: string|null}>>>} [options.subformsByApp] -
- *   Per app and subform data type, the predefined files. A null `contents` is listed but answers 404 when downloaded.
+ *   Per `{org}/{appName}` and subform data type, the predefined files. A null `contents` is listed but answers 404 when downloaded.
  * @param {boolean} [options.testmotorDown] - Make every testmotor request fail.
  * @param {string|null} [options.xsd] - The schema every data type resolves to, or null to answer 404.
  * @param {string} [options.xsdError] - A schema path fragment to answer 500 for. A 404 means "no schema" and is
@@ -446,15 +447,15 @@ function stubExampleSources({ apps = [], xmlByApp = {}, subformsByApp = {}, test
     const schemaCalls = [];
     globalThis.fetch = async (url, init) => {
         const target = String(url);
-        if (target.includes("app-ftpb-testmotor")) {
+        if (target.includes("testmotor.ft-test.dibk.no")) {
             testmotorCalls.push(target);
             if (testmotorDown) {
                 throw new TypeError("fetch failed");
             }
             const attachment = target.split("/api/attachment/")[1];
             if (attachment !== undefined) {
-                const [appId, dataType] = attachment.split("/").map(decodeURIComponent);
-                const types = subformsByApp[appId] ?? {};
+                const [org, appName, dataType] = attachment.split("/").map(decodeURIComponent);
+                const types = subformsByApp[`${org}/${appName}`] ?? {};
                 if (dataType === undefined) {
                     const list = Object.entries(types).map(([id, files]) => ({
                         id,
@@ -469,7 +470,8 @@ function stubExampleSources({ apps = [], xmlByApp = {}, subformsByApp = {}, test
                 }
                 return { ok: true, status: 200, statusText: "OK", text: async () => file.contents };
             }
-            const body = target.endsWith("/api/altinn-app") ? apps : (xmlByApp[decodeURIComponent(target.split("/api/xml/")[1])] ?? []);
+            const xmlAppId = target.split("/api/xml/")[1]?.split("/").map(decodeURIComponent).join("/");
+            const body = target.endsWith("/api/altinn-app") ? apps : { lang: "nb", isFallback: false, files: xmlByApp[xmlAppId] ?? [] };
             return { ok: true, status: 200, statusText: "OK", json: async () => body, text: async () => JSON.stringify(body) };
         }
         if (target.endsWith(".xsd")) {
@@ -550,12 +552,12 @@ test("keys main form examples on the app, so two apps sharing a data type keep t
     // was being shown the other's examples.
     stubExampleSources({
         apps: [
-            { appId: "fa-v3", mainFormId: "FA" },
-            { appId: "fa-v5", mainFormId: "FA" }
+            { appId: "dibk/fa-v3", mainFormId: "FA" },
+            { appId: "dibk/fa-v5", mainFormId: "FA" }
         ],
         xmlByApp: {
-            "fa-v3": [{ name: "Standard", contents: xml("v3 standard") }],
-            "fa-v5": [
+            "dibk/fa-v3": [{ name: "Standard", contents: xml("v3 standard") }],
+            "dibk/fa-v5": [
                 { name: "Standard", contents: xml("v5 standard") },
                 { name: "Automatiseringskrav", contents: xml("v5 automatisering") }
             ]
@@ -575,9 +577,9 @@ test("keeps the order the testmotor answers files in", async () => {
     // The ordering prefix is stripped before the files arrive, so sorting the stems would put Maksimumsversjon
     // ahead of Minimumsversjon by accident rather than by intent.
     stubExampleSources({
-        apps: [{ appId: "an-v2", mainFormId: "AN" }],
+        apps: [{ appId: "dibk/an-v2", mainFormId: "AN" }],
         xmlByApp: {
-            "an-v2": [
+            "dibk/an-v2": [
                 { name: "Maksimumsversjon", contents: xml("maks") },
                 { name: "Minimumsversjon", contents: xml("min") },
                 { name: "Automatiseringskrav", contents: xml("auto") }
@@ -599,7 +601,7 @@ test("reads from disk for an app the testmotor does not hold, stripping the pref
         "forms/HoeringOgOffentligEttersynUttalelse/02_uttalelse.xml": xml("uttalelse"),
         "forms/HoeringOgOffentligEttersynUttalelse/01_standard.xml": xml("standard")
     });
-    stubExampleSources({ apps: [{ appId: "an-v2", mainFormId: "AN" }] });
+    stubExampleSources({ apps: [{ appId: "dibk/an-v2", mainFormId: "AN" }] });
 
     const result = await getJsonExampleData();
     const entry = entryForApp(result, "hoeringettersynuttalelse-v2");
@@ -648,7 +650,7 @@ test("still serves a disk-backed app when the testmotor is down", async (t) => {
 test("gives an app with no examples anywhere an entry and no error", async () => {
     // ts-v1 is one of the reply forms, which have example data from neither source. That is an absence, not a
     // failure, and it has to read as one.
-    stubExampleSources({ apps: [{ appId: "an-v2", mainFormId: "AN" }] });
+    stubExampleSources({ apps: [{ appId: "dibk/an-v2", mainFormId: "AN" }] });
 
     const result = await getJsonExampleData();
     const entry = entryForApp(result, "ts-v1");
@@ -659,9 +661,9 @@ test("gives an app with no examples anywhere an entry and no error", async () =>
 
 test("skips one example that fails validation and keeps the rest", async () => {
     stubExampleSources({
-        apps: [{ appId: "an-v2", mainFormId: "AN" }],
+        apps: [{ appId: "dibk/an-v2", mainFormId: "AN" }],
         xmlByApp: {
-            "an-v2": [
+            "dibk/an-v2": [
                 { name: "Maksimumsversjon", contents: xml("maks") },
                 { name: "Ugyldig", contents: INVALID_XML },
                 { name: "Minimumsversjon", contents: xml("min") }
@@ -679,8 +681,8 @@ test("skips one example that fails validation and keeps the rest", async () => {
 
 test("reports the schema when it is the schema that could not be read", async () => {
     stubExampleSources({
-        apps: [{ appId: "an-v2", mainFormId: "AN" }],
-        xmlByApp: { "an-v2": [{ name: "Maksimumsversjon", contents: xml("maks") }] },
+        apps: [{ appId: "dibk/an-v2", mainFormId: "AN" }],
+        xmlByApp: { "dibk/an-v2": [{ name: "Maksimumsversjon", contents: xml("maks") }] },
         xsd: null
     });
 
@@ -691,17 +693,74 @@ test("reports the schema when it is the schema that could not be read", async ()
     assert.match(entry.error, /App\/models\/AN\.xsd could not be read from Altinn Studio/);
 });
 
+test("asks the testmotor for an app under its own org, and takes nothing from another org's app of the same name", async () => {
+    // The testmotor holds hb/et-v4 as well as dibk/et-v4, and the app name alone does not tell them apart.
+    const { testmotorCalls } = stubExampleSources({
+        apps: [
+            { appId: "hb/fa-v5", mainFormId: "FA" },
+            { appId: "hb/disp-v1", mainFormId: "DS" },
+            { appId: "dibk/an-v2", mainFormId: "AN" }
+        ],
+        xmlByApp: {
+            "hb/fa-v5": [{ name: "Husbanken", contents: xml("hb") }],
+            "dibk/an-v2": [{ name: "Standard", contents: xml("an") }]
+        },
+        subformsByApp: { "hb/disp-v1": { DispensasjonssoeknadDataV1: [{ fileName: "Husbanken.xml", contents: xml("hb") }] } }
+    });
+
+    const result = await getJsonExampleData();
+
+    assert.deepEqual(entryForApp(result, "an-v2").files, [{ name: "Standard", data: { tittel: "an" } }]);
+    assert.deepEqual(entryForApp(result, "fa-v5").files, []);
+    assert.deepEqual(subformEntry(result, "disp-v1", "DispensasjonssoeknadDataV1").files, []);
+    assert.deepEqual(
+        testmotorCalls.map((url) => new URL(url).pathname),
+        ["/api/altinn-app", "/api/xml/dibk/an-v2"]
+    );
+});
+
+test("asks for a catalogue app from another org under that org", async (t) => {
+    // Every app the catalogue holds today is dibk's, so without one from another org a hard-coded "dibk/" would pass.
+    const husbanken = {
+        appOwner: "hb",
+        appName: "et-v4",
+        dataType: "ET",
+        subForms: [{ appName: "dispensasjonssoeknad-v1", dataType: "DispensasjonssoeknadDataV1" }]
+    };
+    altinnStudioApps.push(husbanken);
+    t.after(() => altinnStudioApps.splice(altinnStudioApps.indexOf(husbanken), 1));
+    stubExampleSources({
+        apps: [{ appId: "hb/et-v4", mainFormId: "ET" }],
+        xmlByApp: { "hb/et-v4": [{ name: "Husbanken", contents: xml("hb") }] },
+        subformsByApp: { "hb/et-v4": { DispensasjonssoeknadDataV1: [{ fileName: "Husbanken.xml", contents: xml("hb disp") }] } }
+    });
+
+    const result = await getJsonExampleData();
+    const entries = result.filter((entry) => entry.appOwner === "hb");
+
+    assert.deepEqual(entries, [
+        { appOwner: "hb", appName: "et-v4", dataType: "ET", error: null, files: [{ name: "Husbanken", data: { tittel: "hb" } }] },
+        {
+            appOwner: "hb",
+            appName: "et-v4",
+            dataType: "DispensasjonssoeknadDataV1",
+            error: null,
+            files: [{ name: "Husbanken", data: { tittel: "hb disp" } }]
+        }
+    ]);
+});
+
 test("files a subform under each app that declares it, with that app's own files", async () => {
     // The testmotor files subform examples per app, and DispensasjonssoeknadDataV1 holds different files under
     // disp-v1 and fts-v1. One shared set would show one of them the other's examples.
     stubExampleSources({
         apps: [
-            { appId: "disp-v1", mainFormId: "DS" },
-            { appId: "fts-v1", mainFormId: "FTS" }
+            { appId: "dibk/disp-v1", mainFormId: "DS" },
+            { appId: "dibk/fts-v1", mainFormId: "FTS" }
         ],
         subformsByApp: {
-            "disp-v1": { DispensasjonssoeknadDataV1: [{ fileName: "Dispensasjonssoeknad1.xml", contents: xml("disp") }] },
-            "fts-v1": {
+            "dibk/disp-v1": { DispensasjonssoeknadDataV1: [{ fileName: "Dispensasjonssoeknad1.xml", contents: xml("disp") }] },
+            "dibk/fts-v1": {
                 DispensasjonssoeknadDataV1: [
                     { fileName: "Dispensasjonssoeknad1.xml", contents: xml("fts en") },
                     { fileName: "DispensasjonssoeknadV1.xml", contents: xml("fts to") }
@@ -730,13 +789,13 @@ test("files a subform under each app that declares it, with that app's own files
 
 test("reads a subform once per app", async () => {
     const { testmotorCalls, schemaCalls } = stubExampleSources({
-        apps: [{ appId: "disp-v1", mainFormId: "DS" }],
-        subformsByApp: { "disp-v1": { DispensasjonssoeknadDataV1: [{ fileName: "Dispensasjonssoeknad1.xml", contents: xml("disp") }] } }
+        apps: [{ appId: "dibk/disp-v1", mainFormId: "DS" }],
+        subformsByApp: { "dibk/disp-v1": { DispensasjonssoeknadDataV1: [{ fileName: "Dispensasjonssoeknad1.xml", contents: xml("disp") }] } }
     });
 
     await getJsonExampleData();
 
-    const downloads = testmotorCalls.filter((url) => url.endsWith("/api/attachment/disp-v1/DispensasjonssoeknadDataV1"));
+    const downloads = testmotorCalls.filter((url) => url.endsWith("/api/attachment/dibk/disp-v1/DispensasjonssoeknadDataV1"));
     assert.equal(downloads.length, 1);
     // The schema comes from the repository of the app the subform was read through.
     const schemas = schemaCalls.filter((url) => url.includes("DispensasjonssoeknadDataV1.xsd"));
@@ -746,7 +805,7 @@ test("reads a subform once per app", async () => {
 
 test("gives a subform no examples and no error under an app the testmotor does not hold", async () => {
     // An absence, as for a main form, and nothing is asked for that app at all.
-    const { testmotorCalls } = stubExampleSources({ apps: [{ appId: "an-v2", mainFormId: "AN" }] });
+    const { testmotorCalls } = stubExampleSources({ apps: [{ appId: "dibk/an-v2", mainFormId: "AN" }] });
 
     const result = await getJsonExampleData();
     const entry = subformEntry(result, "disp-v1", "DispensasjonssoeknadDataV1");
@@ -777,12 +836,12 @@ test("carries the reason on every subform when the testmotor cannot be reached, 
 test("carries the reason on that app's subform when a download fails, naming the file", async () => {
     stubExampleSources({
         apps: [
-            { appId: "disp-v1", mainFormId: "DS" },
-            { appId: "es-v2", mainFormId: "ES" }
+            { appId: "dibk/disp-v1", mainFormId: "DS" },
+            { appId: "dibk/es-v2", mainFormId: "ES" }
         ],
         subformsByApp: {
-            "disp-v1": { DispensasjonssoeknadDataV1: [{ fileName: "Mangler.xml", contents: null }] },
-            "es-v2": { DispensasjonssoeknadDataV1: [{ fileName: "Finnes.xml", contents: xml("es") }] }
+            "dibk/disp-v1": { DispensasjonssoeknadDataV1: [{ fileName: "Mangler.xml", contents: null }] },
+            "dibk/es-v2": { DispensasjonssoeknadDataV1: [{ fileName: "Finnes.xml", contents: xml("es") }] }
         }
     });
 
@@ -807,8 +866,8 @@ test("reports the schema when it is the schema that could not be parsed", async 
     // The schema is parsed once for the whole set, so a schema that is not a schema fails once. Blaming the files
     // individually would point at the wrong thing: they are fine, and there is nothing to validate them against.
     stubExampleSources({
-        apps: [{ appId: "an-v2", mainFormId: "AN" }],
-        xmlByApp: { "an-v2": [{ name: "Maksimumsversjon", contents: xml("maks") }] },
+        apps: [{ appId: "dibk/an-v2", mainFormId: "AN" }],
+        xmlByApp: { "dibk/an-v2": [{ name: "Maksimumsversjon", contents: xml("maks") }] },
         xsd: "this is not a schema"
     });
 
@@ -823,8 +882,8 @@ test("carries the reason on the app when a schema request fails outright", async
     // The backstop: a 404 resolves to null and is reported as a missing schema, but a 500 throws out of the fetch
     // helper. That has to become this app's error rather than escaping into the run.
     stubExampleSources({
-        apps: [{ appId: "an-v2", mainFormId: "AN" }],
-        xmlByApp: { "an-v2": [{ name: "Maksimumsversjon", contents: xml("maks") }] },
+        apps: [{ appId: "dibk/an-v2", mainFormId: "AN" }],
+        xmlByApp: { "dibk/an-v2": [{ name: "Maksimumsversjon", contents: xml("maks") }] },
         xsdError: "AN.xsd"
     });
 
@@ -842,8 +901,8 @@ test("carries the reason on a subform that could not be processed, and on nothin
     // entry stays, so the dashboard can say the examples could not be fetched rather than that there are none.
     const gjennomfoeringsplan = { GjennomfoeringsplanDataV7: [{ fileName: "GjennomfoeringsplanDataV7.xml", contents: xml("plan") }] };
     stubExampleSources({
-        apps: [{ appId: "fa-v5", mainFormId: "FA" }],
-        subformsByApp: { "fa-v5": gjennomfoeringsplan },
+        apps: [{ appId: "dibk/fa-v5", mainFormId: "FA" }],
+        subformsByApp: { "dibk/fa-v5": gjennomfoeringsplan },
         xsdError: "GjennomfoeringsplanDataV7.xsd"
     });
 
