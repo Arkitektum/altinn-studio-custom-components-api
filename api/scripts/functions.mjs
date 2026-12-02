@@ -782,6 +782,8 @@ export async function getSubformDataModels() {
  * @typedef {Object} ExampleFile
  * @property {string} name - What the file is offered as: its stem, with the ordering prefix and the file extension
  *   stripped, from both sources alike.
+ * @property {"nb"|"nn"} lang - The language the example is written in. Nynorsk files are listed after the Bokmål ones of
+ *   the same form, and only for apps the testmotor keeps them for. Subform examples and those on disk are Bokmål.
  * @property {Object} data - The file's XML converted to JSON, with the root element removed.
  */
 
@@ -806,15 +808,16 @@ export async function getSubformDataModels() {
  * @param {string} params.dataType - The data type the file belongs to.
  * @param {string} params.name - The file's label.
  * @param {string} params.contents - The XML.
+ * @param {"nb"|"nn"} [params.lang="nb"] - The language the example is written in.
  * @param {import("../utils/xmlToJsonConverter.mjs").CompiledXmlSchema} params.schema - The schema to validate against.
  * @returns {ExampleFile|null} Null when the file could not be converted.
  */
-function convertExampleFile({ scope, dataType, name, contents, schema }) {
+function convertExampleFile({ scope, dataType, name, contents, lang = "nb", schema }) {
     try {
         log.progress(`📄 Processing XML: ${scope} - ${dataType} (${name})`);
         const data = convertXmlToJson(contents, schema);
         log.ok({ scope, category: "Example data", message: `${dataType} (${name})` });
-        return { name, data };
+        return { name, lang, data };
     } catch (error) {
         log.error({ scope, category: "Example file skipped", message: `${dataType} (${name})`, detail: error.message });
         return null;
@@ -827,19 +830,29 @@ function convertExampleFile({ scope, dataType, name, contents, schema }) {
  * The testmotor is the source for every main form it holds, because it re-stamps the date fields on every request
  * and a file committed here cannot. Disk is consulted only for an app it does not hold.
  *
+ * For an app the testmotor keeps Nynorsk examples for, those follow the Bokmål ones. Failing to read them costs only
+ * them: the Bokmål files are still answered, and the failure is logged rather than put on the entry, whose `error` says
+ * why it has no files at all.
+ *
  * @async
  * @param {Object} app - The catalogue entry: `appOwner`, `appName` and `dataType`.
  * @param {Object} sources
- * @param {Array<{appId: string}>|null} sources.testmotorApps - The apps the testmotor holds, or null when the
- *   listing could not be read.
+ * @param {Array<{appId: string, supportsNynorsk?: boolean}>|null} sources.testmotorApps - The apps the testmotor
+ *   holds, or null when the listing could not be read.
  * @param {string|null} sources.testmotorError - Why the listing could not be read, if it could not.
- * @returns {Promise<{files: Array<{name: string, contents: string}>, error: string|null}>}
+ * @returns {Promise<{files: Array<{name: string, contents: string, lang?: "nn"}>, error: string|null}>} A file
+ *   without `lang` is Bokmål.
  */
 async function readMainFormExampleFiles(app, { testmotorApps, testmotorError }) {
     const appId = testmotorAppId(app);
-    if (testmotorApps?.some((entry) => entry.appId === appId)) {
+    const held = testmotorApps?.find((entry) => entry.appId === appId);
+    if (held) {
         try {
-            return { files: await fetchTestmotorFormXml(appId), error: null };
+            const [bokmaal, nynorsk] = await Promise.all([
+                fetchTestmotorFormXml(appId),
+                held.supportsNynorsk ? readNynorskExampleFiles(app, appId) : []
+            ]);
+            return { files: [...bokmaal, ...nynorsk], error: null };
         } catch (error) {
             log.error({
                 scope: `${app.appOwner}/${app.appName}`,
@@ -866,6 +879,29 @@ async function readMainFormExampleFiles(app, { testmotorApps, testmotorError }) 
 }
 
 /**
+ * One app's Nynorsk main form examples, for an app the testmotor says keeps them. Nothing thrown escapes: a failure
+ * is logged and answered as no files, so it costs the Nynorsk examples and not the Bokmål ones read alongside.
+ *
+ * @async
+ * @param {Object} app - The catalogue entry, for the log.
+ * @param {string} appId - As `testmotorAppId` gives it.
+ * @returns {Promise<Array<{name: string, contents: string, lang: "nn"}>>}
+ */
+async function readNynorskExampleFiles(app, appId) {
+    try {
+        return (await fetchTestmotorFormXml(appId, { lang: "nn" })).map((file) => ({ ...file, lang: "nn" }));
+    } catch (error) {
+        log.error({
+            scope: `${app.appOwner}/${app.appName}`,
+            category: "Testmotor Nynorsk examples not fetched",
+            message: app.dataType,
+            detail: error.message
+        });
+        return [];
+    }
+}
+
+/**
  * Validates a set of example files against their data type's schema in Altinn Studio and converts them to JSON.
  *
  * @async
@@ -873,7 +909,8 @@ async function readMainFormExampleFiles(app, { testmotorApps, testmotorError }) 
  * @param {string} params.appOwner - The owner of the repository holding the schema.
  * @param {string} params.appName - The repository holding the schema.
  * @param {string} params.dataType - The data type the files belong to.
- * @param {Array<{name: string, contents: string}>} params.files - The files to convert, in the order to keep them.
+ * @param {Array<{name: string, contents: string, lang?: "nb"|"nn"}>} params.files - The files to convert, in the order
+ *   to keep them. A file without `lang` is Bokmål.
  * @param {string} [params.label="example"] - What to call these files in the log.
  * @returns {Promise<{files: ExampleFile[], error: string|null}>} The error is set when the schema itself could not
  *   be fetched or parsed, which costs every file rather than one.

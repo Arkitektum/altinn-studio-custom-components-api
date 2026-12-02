@@ -436,12 +436,25 @@ const INVALID_XML = `<?xml version="1.0" encoding="utf-8"?><skjema><ukjentFelt>n
  *   /api/xml/{org}/{appName} answers, wrapped as the testmotor wraps them.
  * @param {Object<string, Object<string, Array<{fileName: string, contents: string|null}>>>} [options.subformsByApp] -
  *   Per `{org}/{appName}` and subform data type, the predefined files. A null `contents` is listed but answers 404 when downloaded.
+ * @param {Object<string, Array<{name: string, contents: string}>>} [options.nynorskByApp] - Per `{org}/{appName}`, the
+ *   files /api/xml/{org}/{appName}?lang=nn answers as Nynorsk. An app without an entry is answered its Bokmål files
+ *   instead, as the testmotor does.
+ * @param {boolean} [options.nynorskDown] - Make only the requests for Nynorsk fail.
  * @param {boolean} [options.testmotorDown] - Make every testmotor request fail.
  * @param {string|null} [options.xsd] - The schema every data type resolves to, or null to answer 404.
  * @param {string} [options.xsdError] - A schema path fragment to answer 500 for. A 404 means "no schema" and is
  *   handled; a 500 throws out of the fetch helper instead, which is the other path.
  */
-function stubExampleSources({ apps = [], xmlByApp = {}, subformsByApp = {}, testmotorDown = false, xsd = XSD, xsdError = null }) {
+function stubExampleSources({
+    apps = [],
+    xmlByApp = {},
+    nynorskByApp = {},
+    nynorskDown = false,
+    subformsByApp = {},
+    testmotorDown = false,
+    xsd = XSD,
+    xsdError = null
+}) {
     clearTestmotorCache();
     const testmotorCalls = [];
     const schemaCalls = [];
@@ -470,8 +483,17 @@ function stubExampleSources({ apps = [], xmlByApp = {}, subformsByApp = {}, test
                 }
                 return { ok: true, status: 200, statusText: "OK", text: async () => file.contents };
             }
-            const xmlAppId = target.split("/api/xml/")[1]?.split("/").map(decodeURIComponent).join("/");
-            const body = target.endsWith("/api/altinn-app") ? apps : { lang: "nb", isFallback: false, files: xmlByApp[xmlAppId] ?? [] };
+            const { pathname, searchParams } = new URL(target);
+            const xmlAppId = pathname.split("/api/xml/")[1]?.split("/").map(decodeURIComponent).join("/");
+            const nynorsk = searchParams.get("lang") === "nn";
+            if (nynorsk && nynorskDown) {
+                throw new TypeError("fetch failed");
+            }
+            const body = pathname.endsWith("/api/altinn-app")
+                ? apps
+                : nynorsk && nynorskByApp[xmlAppId]
+                  ? { lang: "nn", isFallback: false, files: nynorskByApp[xmlAppId] }
+                  : { lang: "nb", isFallback: nynorsk, files: xmlByApp[xmlAppId] ?? [] };
             return { ok: true, status: 200, statusText: "OK", json: async () => body, text: async () => JSON.stringify(body) };
         }
         if (target.endsWith(".xsd")) {
@@ -566,10 +588,10 @@ test("keys main form examples on the app, so two apps sharing a data type keep t
 
     const result = await getJsonExampleData();
 
-    assert.deepEqual(entryForApp(result, "fa-v3").files, [{ name: "Standard", data: { tittel: "v3 standard" } }]);
+    assert.deepEqual(entryForApp(result, "fa-v3").files, [{ name: "Standard", lang: "nb", data: { tittel: "v3 standard" } }]);
     assert.deepEqual(entryForApp(result, "fa-v5").files, [
-        { name: "Standard", data: { tittel: "v5 standard" } },
-        { name: "Automatiseringskrav", data: { tittel: "v5 automatisering" } }
+        { name: "Standard", lang: "nb", data: { tittel: "v5 standard" } },
+        { name: "Automatiseringskrav", lang: "nb", data: { tittel: "v5 automatisering" } }
     ]);
 });
 
@@ -608,8 +630,8 @@ test("reads from disk for an app the testmotor does not hold, stripping the pref
 
     assert.equal(entry.error, null);
     assert.deepEqual(entry.files, [
-        { name: "standard", data: { tittel: "standard" } },
-        { name: "uttalelse", data: { tittel: "uttalelse" } }
+        { name: "standard", lang: "nb", data: { tittel: "standard" } },
+        { name: "uttalelse", lang: "nb", data: { tittel: "uttalelse" } }
     ]);
 });
 
@@ -644,7 +666,7 @@ test("still serves a disk-backed app when the testmotor is down", async (t) => {
     const entry = entryForApp(result, "hoeringettersynuttalelse-v2");
 
     assert.equal(entry.error, null);
-    assert.deepEqual(entry.files, [{ name: "uttalelse", data: { tittel: "uttalelse" } }]);
+    assert.deepEqual(entry.files, [{ name: "uttalelse", lang: "nb", data: { tittel: "uttalelse" } }]);
 });
 
 test("gives an app with no examples anywhere an entry and no error", async () => {
@@ -710,13 +732,79 @@ test("asks the testmotor for an app under its own org, and takes nothing from an
 
     const result = await getJsonExampleData();
 
-    assert.deepEqual(entryForApp(result, "an-v2").files, [{ name: "Standard", data: { tittel: "an" } }]);
+    assert.deepEqual(entryForApp(result, "an-v2").files, [{ name: "Standard", lang: "nb", data: { tittel: "an" } }]);
     assert.deepEqual(entryForApp(result, "fa-v5").files, []);
     assert.deepEqual(subformEntry(result, "disp-v1", "DispensasjonssoeknadDataV1").files, []);
     assert.deepEqual(
         testmotorCalls.map((url) => new URL(url).pathname),
         ["/api/altinn-app", "/api/xml/dibk/an-v2"]
     );
+});
+
+test("lists an app's Nynorsk examples after its Bokmål ones, each marked with its language", async () => {
+    const { testmotorCalls } = stubExampleSources({
+        apps: [
+            { appId: "dat/byggesak-samtykke-v3", mainFormId: "ArbeidstilsynetSamtykkeSoknad", supportsNynorsk: true },
+            { appId: "dibk/an-v2", mainFormId: "AN" }
+        ],
+        xmlByApp: {
+            "dat/byggesak-samtykke-v3": [
+                { name: "Standard", contents: xml("standard") },
+                { name: "ManuellBehandling", contents: xml("manuell") }
+            ],
+            "dibk/an-v2": [{ name: "Standard", contents: xml("an") }]
+        },
+        nynorskByApp: {
+            "dat/byggesak-samtykke-v3": [
+                { name: "Standard_nn", contents: xml("standard nn") },
+                { name: "ManuellBehandling_nn", contents: xml("manuell nn") }
+            ]
+        }
+    });
+
+    const result = await getJsonExampleData();
+
+    assert.deepEqual(entryForApp(result, "byggesak-samtykke-v3").files, [
+        { name: "Standard", lang: "nb", data: { tittel: "standard" } },
+        { name: "ManuellBehandling", lang: "nb", data: { tittel: "manuell" } },
+        { name: "Standard_nn", lang: "nn", data: { tittel: "standard nn" } },
+        { name: "ManuellBehandling_nn", lang: "nn", data: { tittel: "manuell nn" } }
+    ]);
+    assert.deepEqual(entryForApp(result, "an-v2").files, [{ name: "Standard", lang: "nb", data: { tittel: "an" } }]);
+    // Nynorsk is asked for only where the testmotor says it is kept.
+    assert.deepEqual(
+        testmotorCalls
+            .map((url) => new URL(url))
+            .filter((url) => url.search !== "")
+            .map((url) => url.pathname + url.search),
+        ["/api/xml/dat/byggesak-samtykke-v3?lang=nn"]
+    );
+});
+
+test("lists no Nynorsk examples when the testmotor answers Bokmål for them", async () => {
+    stubExampleSources({
+        apps: [{ appId: "dat/byggesak-samtykke-v3", mainFormId: "ArbeidstilsynetSamtykkeSoknad", supportsNynorsk: true }],
+        xmlByApp: { "dat/byggesak-samtykke-v3": [{ name: "Standard", contents: xml("standard") }] }
+    });
+
+    const result = await getJsonExampleData();
+
+    assert.deepEqual(entryForApp(result, "byggesak-samtykke-v3").files, [{ name: "Standard", lang: "nb", data: { tittel: "standard" } }]);
+});
+
+test("keeps the Bokmål examples when the Nynorsk ones cannot be fetched", async () => {
+    stubExampleSources({
+        apps: [{ appId: "dat/byggesak-samtykke-v3", mainFormId: "ArbeidstilsynetSamtykkeSoknad", supportsNynorsk: true }],
+        xmlByApp: { "dat/byggesak-samtykke-v3": [{ name: "Standard", contents: xml("standard") }] },
+        nynorskByApp: { "dat/byggesak-samtykke-v3": [{ name: "Standard_nn", contents: xml("standard nn") }] },
+        nynorskDown: true
+    });
+
+    const result = await getJsonExampleData();
+    const entry = entryForApp(result, "byggesak-samtykke-v3");
+
+    assert.deepEqual(entry.files, [{ name: "Standard", lang: "nb", data: { tittel: "standard" } }]);
+    assert.equal(entry.error, null);
 });
 
 test("asks for a catalogue app from another org under that org", async (t) => {
@@ -739,13 +827,13 @@ test("asks for a catalogue app from another org under that org", async (t) => {
     const entries = result.filter((entry) => entry.appOwner === "hb");
 
     assert.deepEqual(entries, [
-        { appOwner: "hb", appName: "et-v4", dataType: "ET", error: null, files: [{ name: "Husbanken", data: { tittel: "hb" } }] },
+        { appOwner: "hb", appName: "et-v4", dataType: "ET", error: null, files: [{ name: "Husbanken", lang: "nb", data: { tittel: "hb" } }] },
         {
             appOwner: "hb",
             appName: "et-v4",
             dataType: "DispensasjonssoeknadDataV1",
             error: null,
-            files: [{ name: "Husbanken", data: { tittel: "hb disp" } }]
+            files: [{ name: "Husbanken", lang: "nb", data: { tittel: "hb disp" } }]
         }
     ]);
 });
@@ -776,11 +864,11 @@ test("files a subform under each app that declares it, with that app's own files
         appName: "disp-v1",
         dataType: "DispensasjonssoeknadDataV1",
         error: null,
-        files: [{ name: "Dispensasjonssoeknad1", data: { tittel: "disp" } }]
+        files: [{ name: "Dispensasjonssoeknad1", lang: "nb", data: { tittel: "disp" } }]
     });
     assert.deepEqual(subformEntry(result, "fts-v1", "DispensasjonssoeknadDataV1").files, [
-        { name: "Dispensasjonssoeknad1", data: { tittel: "fts en" } },
-        { name: "DispensasjonssoeknadV1", data: { tittel: "fts to" } }
+        { name: "Dispensasjonssoeknad1", lang: "nb", data: { tittel: "fts en" } },
+        { name: "DispensasjonssoeknadV1", lang: "nb", data: { tittel: "fts to" } }
     ]);
     for (const app of appsDeclaring("DispensasjonssoeknadDataV1")) {
         assert.ok(subformEntry(result, app.appName, "DispensasjonssoeknadDataV1"), `${app.appName} should have its own entry`);
@@ -850,7 +938,7 @@ test("carries the reason on that app's subform when a download fails, naming the
     const failed = subformEntry(result, "disp-v1", "DispensasjonssoeknadDataV1");
     assert.deepEqual(failed.files, []);
     assert.match(failed.error, /\(file Mangler\.xml\) answered 404/);
-    assert.deepEqual(subformEntry(result, "es-v2", "DispensasjonssoeknadDataV1").files, [{ name: "Finnes", data: { tittel: "es" } }]);
+    assert.deepEqual(subformEntry(result, "es-v2", "DispensasjonssoeknadDataV1").files, [{ name: "Finnes", lang: "nb", data: { tittel: "es" } }]);
     assert.equal(entryForApp(result, "disp-v1").error, null, "the main form is not affected");
 });
 

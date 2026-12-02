@@ -62,7 +62,7 @@ export function testmotorAppId(app) {
  *
  * Note that `mainFormId` is not unique: `dibk/fa-v3` and `dibk/fa-v5` are both filed under `FA` and hold different data. The app id is the key that identifies example data; the data type alone does not.
  *
- * @returns {Promise<Array<{appId: string, org: string, appName: string, mainFormId: string}>>} The apps, in the order the testmotor answers them.
+ * @returns {Promise<Array<{appId: string, org: string, appName: string, mainFormId: string, supportsNynorsk: boolean}>>} The apps, in the order the testmotor answers them. `supportsNynorsk` says whether the app also keeps Nynorsk main form examples.
  * @throws {Error} If the testmotor could not be reached or did not answer a list.
  */
 export function fetchTestmotorApps() {
@@ -73,11 +73,12 @@ export function fetchTestmotorApps() {
  * One app's example form files, in the order the testmotor answers them.
  *
  * @param {string} appId - The app to fetch example files for, as `testmotorAppId` gives it, e.g. "dibk/fa-v5".
- * @returns {Promise<Array<{name: string, contents: string}>>} The example files. Empty when the testmotor holds none for this app.
+ * @param {{lang?: "nb"|"nn"}} [options] - Which language's files. Bokmål without one. Asked for Nynorsk, an app with none answers nothing rather than its Bokmål files.
+ * @returns {Promise<Array<{name: string, contents: string}>>} The example files. Empty when the testmotor holds none for this app in that language.
  * @throws {Error} If the testmotor could not be reached or did not answer a list.
  */
-export function fetchTestmotorFormXml(appId) {
-    return noteIfTransient(client.fetchFormXml(appId));
+export function fetchTestmotorFormXml(appId, options) {
+    return noteIfTransient(client.fetchFormXml(appId, options));
 }
 
 /**

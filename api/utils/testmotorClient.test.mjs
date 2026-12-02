@@ -75,9 +75,16 @@ function errorResponse(status, statusText, body = "") {
 
 /** What the testmotor answers for /api/altinn-app, trimmed to the shape and the cases that matter. */
 const APPS = [
-    { appId: "dibk/an-v2", org: "dibk", appName: "an-v2", mainFormId: "AN" },
-    { appId: "dibk/fa-v3", org: "dibk", appName: "fa-v3", mainFormId: "FA" },
-    { appId: "dibk/fa-v5", org: "dibk", appName: "fa-v5", mainFormId: "FA" }
+    { appId: "dibk/an-v2", org: "dibk", appName: "an-v2", mainFormId: "AN", supportsNynorsk: false },
+    { appId: "dibk/fa-v3", org: "dibk", appName: "fa-v3", mainFormId: "FA", supportsNynorsk: false },
+    { appId: "dibk/fa-v5", org: "dibk", appName: "fa-v5", mainFormId: "FA", supportsNynorsk: false },
+    {
+        appId: "dat/byggesak-samtykke-v3",
+        org: "dat",
+        appName: "byggesak-samtykke-v3",
+        mainFormId: "ArbeidstilsynetSamtykkeSoknad",
+        supportsNynorsk: true
+    }
 ];
 
 /**
@@ -131,7 +138,7 @@ test("drops an app entry that names no app or no data type", async (t) => {
         ])
     );
 
-    assert.deepEqual(await fetchTestmotorApps(), [{ appId: "dibk/an-v2", org: "dibk", appName: "an-v2", mainFormId: "AN" }]);
+    assert.deepEqual(await fetchTestmotorApps(), [{ appId: "dibk/an-v2", org: "dibk", appName: "an-v2", mainFormId: "AN", supportsNynorsk: false }]);
 });
 
 test("requests the two documented endpoints, with each part of the app id encoded", async (t) => {
@@ -142,6 +149,20 @@ test("requests the two documented endpoints, with each part of the app id encode
     await fetchTestmotorFormXml("owner/app v1");
 
     assert.deepEqual(urls, [`${DEFAULT_URL}/api/altinn-app`, `${DEFAULT_URL}/api/xml/dibk/fa-v5`, `${DEFAULT_URL}/api/xml/owner/app%20v1`]);
+});
+
+test("asks for Nynorsk files when told to, and answers none when the testmotor has only Bokmål", async (t) => {
+    const urls = stubFetch(t, (url) =>
+        jsonResponse(
+            url.includes("byggesak-samtykke-v3")
+                ? { lang: "nn", isFallback: false, files: [{ name: "Standard_nn", contents: "<x/>" }] }
+                : { lang: "nb", isFallback: false, files: FA_V5_FILES }
+        )
+    );
+
+    assert.deepEqual(await fetchTestmotorFormXml("dat/byggesak-samtykke-v3", { lang: "nn" }), [{ name: "Standard_nn", contents: "<x/>" }]);
+    assert.deepEqual(await fetchTestmotorFormXml("dibk/fa-v5", { lang: "nn" }), []);
+    assert.deepEqual(urls, [`${DEFAULT_URL}/api/xml/dat/byggesak-samtykke-v3?lang=nn`, `${DEFAULT_URL}/api/xml/dibk/fa-v5?lang=nn`]);
 });
 
 test("names a catalogue app the way the testmotor does, org first", () => {
