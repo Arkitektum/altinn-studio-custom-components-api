@@ -1391,3 +1391,77 @@ test("counts a page as a display layout only for a custom component with a tag n
     assert.equal(hasCustomComponent({ data: {} }), false);
     assert.equal(hasCustomComponent(null), false);
 });
+
+const pages = { "App/ui/layout-sets.json": { sets: [{ id: "form" }] }, "App/ui/form/layouts/DisplayLayout.json": customPage };
+
+test("carries every option list in App/options, named as optionsId names it", async () => {
+    const plantype = [{ value: "34", label: "resource.plantype.omraade" }];
+    const kommune = [{ value: "9999", label: "Testkommune" }];
+    const urls = stubRepository({
+        ...pages,
+        "App/options/plantype.json": plantype,
+        "App/options/kommune.json": kommune,
+        "App/options/readme.md": "not a list",
+        "App/options/old.json/archived.json": []
+    });
+
+    const entry = appEntry(await getDisplayLayouts(), altinnStudioApps[0]);
+
+    assert.deepEqual(entry.optionLists, [
+        { id: "kommune", path: "App/options/kommune.json", options: kommune },
+        { id: "plantype", path: "App/options/plantype.json", options: plantype }
+    ]);
+    assert.ok(
+        !urls.some((url) => url.includes("/raw/branch/master/App/options/old.json") || url.endsWith("/readme.md")),
+        "only .json files are fetched"
+    );
+});
+
+test("carries the footer's items", async () => {
+    const items = [{ type: "Link", icon: "information", title: "general.accessibility", target: "general.accessibility_url" }];
+    stubRepository({ ...pages, "App/ui/footer.json": { footer: items } });
+
+    assert.deepEqual(appEntry(await getDisplayLayouts(), altinnStudioApps[0]).footer, items);
+});
+
+test("answers no option lists and no footer for an app that has neither", async () => {
+    stubRepository(pages);
+
+    const entry = appEntry(await getDisplayLayouts(), altinnStudioApps[0]);
+
+    assert.deepEqual(entry.optionLists, []);
+    assert.equal(entry.footer, null);
+});
+
+test("keeps an app's other option lists when one cannot be fetched, is not valid JSON or is not a list", async () => {
+    stubRepository(
+        {
+            ...pages,
+            "App/options/a.json": [{ value: "a", label: "A" }],
+            "App/options/b.json": [],
+            "App/options/c.json": [],
+            "App/options/d.json": { value: "d" }
+        },
+        { failing: ["App/options/b.json"], broken: ["App/options/c.json"] }
+    );
+
+    const entry = appEntry(await getDisplayLayouts(), altinnStudioApps[0]);
+
+    assert.deepEqual(
+        entry.optionLists.map((list) => list.id),
+        ["a"]
+    );
+});
+
+test("keeps the app and its layouts when its option lists or footer cannot be read", async () => {
+    stubRepository({ ...pages, "App/options/a.json": [], "App/ui/footer.json": { notFooter: [] } }, { failing: ["App/options"] });
+    let entry = appEntry(await getDisplayLayouts(), altinnStudioApps[0]);
+    assert.deepEqual(entry.optionLists, []);
+    assert.equal(entry.footer, null, "a footer.json with no footer list");
+    assert.deepEqual(namesOf(entry.displayLayouts), ["DisplayLayout"]);
+
+    stubRepository({ ...pages, "App/ui/footer.json": { footer: [] } }, { failing: ["App/ui/footer.json"] });
+    entry = appEntry(await getDisplayLayouts(), altinnStudioApps[0]);
+    assert.equal(entry.footer, null, "a footer.json that cannot be fetched");
+    assert.deepEqual(namesOf(entry.displayLayouts), ["DisplayLayout"]);
+});

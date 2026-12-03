@@ -416,6 +416,77 @@ async function getLayoutSetPages(appOwner, appName, layoutSet) {
 }
 
 /**
+ * Fetches an app's static option lists: every .json file in App/options, each a list of options whose label,
+ * description and help text can be text resource ids. An app with no App/options folder has none.
+ *
+ * A list that cannot be fetched, parsed, or is not a list is left out and reported, and so is the folder when it
+ * cannot be listed.
+ *
+ * @async
+ * @param {string} appOwner - The owner of the application repository.
+ * @param {string} appName - The name of the application repository.
+ * @returns {Promise<Array<{id: string, path: string, options: Array<Object>}>>} The lists, in file name order. The id
+ *   is the file name without .json, which is what a component's optionsId names.
+ */
+async function getOptionLists(appOwner, appName) {
+    const scope = `${appOwner}/${appName}`;
+    let entries;
+    try {
+        entries = await fetchGiteaFolder(appOwner, appName, "App/options", { optional: true });
+    } catch (error) {
+        log.error({ scope, category: "Option lists not listed", detail: error.message });
+        return [];
+    }
+    const listFiles = (entries ?? [])
+        .filter((entry) => entry?.type === "file" && typeof entry.name === "string" && entry.name.toLowerCase().endsWith(".json"))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    const lists = await Promise.all(
+        listFiles.map(async (entry) => {
+            const path = `App/options/${entry.name}`;
+            try {
+                const options = await fetchGiteaJson(appOwner, appName, path);
+                if (!options) {
+                    return null;
+                }
+                if (!Array.isArray(options)) {
+                    throw new Error("not a list of options");
+                }
+                return { id: entry.name.slice(0, -".json".length), path, options };
+            } catch (error) {
+                log.error({ scope, category: "Option list not fetched", message: path, detail: error.message });
+                return null;
+            }
+        })
+    );
+    return lists.filter((list) => list !== null);
+}
+
+/**
+ * Fetches the items of an app's footer, App/ui/footer.json, whose titles and targets can be text resource ids.
+ *
+ * @async
+ * @param {string} appOwner - The owner of the application repository.
+ * @param {string} appName - The name of the application repository.
+ * @returns {Promise<Array<Object>|null>} The footer's items, or null when the app has no footer or it cannot be read,
+ *   which is reported.
+ */
+async function getFooter(appOwner, appName) {
+    try {
+        const footer = await fetchGiteaJson(appOwner, appName, "App/ui/footer.json", { optional: true });
+        if (!footer) {
+            return null;
+        }
+        if (!Array.isArray(footer.footer)) {
+            throw new Error("has no footer list");
+        }
+        return footer.footer;
+    } catch (error) {
+        log.error({ scope: `${appOwner}/${appName}`, category: "Footer not fetched", detail: error.message });
+        return null;
+    }
+}
+
+/**
  * Fetches the layouts for all Altinn Studio apps and their associated subforms, and returns them as an array of layout objects.
  *
  * Each app's pages are found in the app itself rather than listed by hand: every .json file in the layouts folder of
@@ -423,7 +494,8 @@ async function getLayoutSetPages(appOwner, appName, layoutSet) {
  * `formLayouts`. If the app has associated subforms, their layouts are fetched too. The resulting array holds one
  * object per app, with the app owner, app name, data type, its display layouts, its form layouts, and the subforms it
  * carries, each with the layout fetched from that app's repository. A subform is not an entry of its own: it is only
- * ever seen through an app.
+ * ever seen through an app. Each app also carries the other files that bind text resources: its option lists in
+ * `optionLists` and its footer's items in `footer`.
  *
  * A page that cannot be fetched or parsed is left out and reported. An app none of whose pages could be read is left out
  * as well, so the array can be shorter than the catalogue.
@@ -460,12 +532,15 @@ export async function getDisplayLayouts() {
                         })
                     );
                 }
+                const [optionLists, footer] = await Promise.all([getOptionLists(appOwner, appName), getFooter(appOwner, appName)]);
                 return {
                     appOwner,
                     appName,
                     dataType,
                     displayLayouts,
                     formLayouts,
+                    optionLists,
+                    footer,
                     subForms
                 };
             })
