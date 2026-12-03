@@ -57,7 +57,7 @@ The server listens on `API_PORT` (default `3000`, the Statistics dashboard expec
 
 ### Caching
 
-Every data getter except `/api/altinnStudioForms` and `/api/diagnostics` is wrapped in an in-memory TTL cache (`api/utils/cache.mjs`), so repeated "Synchronize" runs within a session do not fan out to Altinn Studio, npm and the testmotor again. The TTL is `CACHE_TTL_MS` (default `60000`, `0` disables caching). Concurrent identical requests share one in-flight fetch, and failures are not cached.
+Every data getter except `/api/altinnStudioForms`, `/api/diagnostics` and `/api/appResourceFile` is wrapped in an in-memory TTL cache (`api/utils/cache.mjs`), so repeated "Synchronize" runs within a session do not fan out to Altinn Studio, npm and the testmotor again. The TTL is `CACHE_TTL_MS` (default `60000`, `0` disables caching). Concurrent identical requests share one in-flight fetch, and failures are not cached.
 
 An answer that is only partial because a fetch failed for a reason that may pass (a network error, a timeout, a 5xx or a 429) is not cached either. Such a fetch calls `noteTransientFailure()`, which reaches the cached call it runs inside. An answer whose only failures are permanent (a 404, an example that does not validate) is cached as usual. A reused answer is noted on the request's log report (see [Logging](#5-logging)).
 

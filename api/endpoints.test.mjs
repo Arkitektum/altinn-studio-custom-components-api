@@ -322,6 +322,58 @@ describe("the files of a published version of the package", () => {
     });
 });
 
+describe("an app's own resource file", () => {
+    const [{ appOwner, appName }] = altinnStudioApps;
+    const stored = '{\n  "language": "nb",\n  "resources": [\n    { "id": "a.b", "value": "Hei" }\n  ]\n}\n';
+
+    it("answers the file as stored, read from the app's repository", async () => {
+        const urls = stubUpstreams(() => stored);
+        const response = await originalFetch(`${base}/api/appResourceFile/${appOwner}/${appName}/nb`, {
+            headers: { origin: "http://localhost:9000" }
+        });
+        assert.equal(response.status, 200);
+        assert.equal(await response.text(), stored);
+        assert.equal(response.headers.get("content-type"), "application/json; charset=utf-8");
+        assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+        assert.equal(response.headers.get("access-control-allow-origin"), "http://localhost:9000");
+        assert.deepEqual(urls, [`https://altinn.studio/repos/${appOwner}/${appName}/raw/branch/master/App/config/texts/resource.nb.json`]);
+    });
+
+    it("answers 404 without asking Altinn Studio for an app that is not tracked or a language that is not supported", async () => {
+        const urls = stubUpstreams(() => stored);
+        for (const path of [
+            `/api/appResourceFile/someone/else-v1/nb`,
+            `/api/appResourceFile/someone/${appName}/nb`,
+            `/api/appResourceFile/${appOwner}/${appName}/en`,
+            `/api/appResourceFile/${appOwner}/${appName}/..%2F..%2Fsecrets`
+        ]) {
+            assert.equal((await originalFetch(`${base}${path}`)).status, 404, path);
+        }
+        assert.deepEqual(urls, []);
+    });
+
+    it("answers 404 when the app has no file in that language", async () => {
+        stubUpstreams(() => null);
+        const { status } = await call(`/api/appResourceFile/${appOwner}/${appName}/nn`);
+        assert.equal(status, 404);
+    });
+
+    it("answers 502 when Altinn Studio cannot be reached, without taking the process down", async () => {
+        const originalConsoleError = console.error;
+        console.error = () => {};
+        try {
+            globalThis.fetch = async () => {
+                throw new TypeError("fetch failed");
+            };
+            const { status, body } = await call(`/api/appResourceFile/${appOwner}/${appName}/nb`);
+            assert.equal(status, 502);
+            assert.deepEqual(body, { error: "Failed to fetch the app resource file" });
+        } finally {
+            console.error = originalConsoleError;
+        }
+    });
+});
+
 describe("what the API refuses", () => {
     it("answers an unknown route with a 404", async () => {
         const response = await originalFetch(`${base}/api/there-is-no-such-route`);

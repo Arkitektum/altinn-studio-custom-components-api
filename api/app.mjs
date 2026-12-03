@@ -14,6 +14,7 @@ import {
 import { allowedHostsSetting, isAllowedHost } from "./utils/hostCheck.mjs";
 import {
     getAltinnStudioForms,
+    getAppResourceFileText,
     getAppResourceValues,
     getApplicationMetadata,
     getDisplayLayouts,
@@ -180,6 +181,24 @@ export function createApp() {
             }
             console.error("Failed to fetch package files:", error);
             res.status(502).json({ error: "Failed to fetch package files" });
+        }
+    });
+
+    // One tracked app's resource file as stored, for the statistics' copy of it without the entries that repeat the
+    // package's text. Not cached: it is fetched when someone asks for that copy, and should be the file as it is now.
+    app.get("/api/appResourceFile/:appOwner/:appName/:language", async (req, res) => {
+        const { appOwner, appName, language } = req.params;
+        try {
+            const text = await getAppResourceFileText(appOwner, appName, language);
+            if (text === null) {
+                res.status(404).json({ error: `No resource.${language}.json for a tracked app ${appOwner}/${appName}` });
+                return;
+            }
+            res.set({ "Content-Type": "application/json; charset=utf-8", "X-Content-Type-Options": "nosniff" });
+            res.send(text);
+        } catch (error) {
+            console.error("Failed to fetch the app resource file:", error);
+            res.status(502).json({ error: "Failed to fetch the app resource file" });
         }
     });
 

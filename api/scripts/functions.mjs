@@ -587,6 +587,32 @@ async function fetchAppResourceFile(appOwner, appName, language = "nb") {
 }
 
 /**
+ * One tracked app's own resource file in one language, as the text it is stored as.
+ *
+ * For the statistics' copy of the file with the entries that repeat the package's text taken out: removing them from
+ * the stored text, rather than writing the parsed file back out, keeps the app's own formatting, so the change in the
+ * app repository is only the removed lines. Only the apps in the catalogue (and their subforms) and the supported
+ * languages are answered, so this cannot be used to read any other file from Altinn Studio.
+ *
+ * @async
+ * @param {string} appOwner - The owner of the app repository.
+ * @param {string} appName - The name of the app repository.
+ * @param {string} language - The language of the file.
+ * @returns {Promise<string|null>} The file's text, or null when the app is not tracked, the language is not supported,
+ *   or the app has no such file.
+ * @throws {Error} If Altinn Studio cannot be reached or answers with an error other than a 404.
+ */
+export async function getAppResourceFileText(appOwner, appName, language) {
+    if (!resourceValueLanguages.includes(language)) {
+        return null;
+    }
+    if (!altinnStudioApps.some((app) => app.appOwner === appOwner && app.appName === appName)) {
+        return null;
+    }
+    return fetchGiteaFileContent(appOwner, appName, `App/config/texts/resource.${language}.json`, { optional: true });
+}
+
+/**
  * Merges multiple resource files into a single array of resource objects,
  * grouping values by their resource ID and language.
  *
