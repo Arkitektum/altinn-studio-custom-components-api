@@ -36,17 +36,6 @@ describe("the projected app list", () => {
         }
     });
 
-    it("keeps the layout files for the apps that name them", () => {
-        const named = altinnStudioApps.filter((app) => app.layoutFiles);
-
-        assert.ok(named.length > 0, "expected at least one app to name its layout files");
-        for (const app of named) {
-            for (const file of app.layoutFiles) {
-                assert.ok(file.name?.length && file.path?.endsWith(".json"), `${app.appName} has a bad layout file entry`);
-            }
-        }
-    });
-
     it("holds the apps this API is expected to serve", () => {
         // A sanity check on the shared list being the one this repository means, rather than an empty or partial
         // answer from a package that failed to resolve.

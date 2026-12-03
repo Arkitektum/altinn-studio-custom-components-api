@@ -151,10 +151,62 @@ export async function getLatestPackageVersions() {
  * @returns {Promise<string|null>} The content of the requested file, or null when it is not there (a 404).
  * @throws {Error} If the fetch operation fails or the response is not OK.
  */
-async function fetchGiteaFileContent(appOwner, appName, filePath, { optional = false } = {}) {
-    // Default branch is "master" (Gitea's historical default); override with GITEA_BRANCH for apps that use "main".
-    const branch = process.env.GITEA_BRANCH || "master";
-    const url = `https://altinn.studio/repos/${appOwner}/${appName}/raw/branch/${branch}/${filePath}`;
+async function fetchGiteaFileContent(appOwner, appName, filePath, options) {
+    const url = `https://altinn.studio/repos/${appOwner}/${appName}/raw/branch/${giteaBranch()}/${filePath}`;
+    return fetchGiteaUrl(url, appOwner, appName, filePath, options);
+}
+
+/**
+ * The branch every Altinn Studio file is read from. "master" is Gitea's historical default; set GITEA_BRANCH for apps
+ * that use "main".
+ *
+ * @returns {string}
+ */
+function giteaBranch() {
+    return process.env.GITEA_BRANCH || "master";
+}
+
+/**
+ * Lists a folder in an Altinn Studio app repository through Gitea's contents API, which, unlike the raw file URLs,
+ * can tell what a folder holds.
+ *
+ * @async
+ * @param {string} appOwner - The owner of the application repository.
+ * @param {string} appName - The name of the application repository.
+ * @param {string} folderPath - The path to the folder within the repository.
+ * @param {Object} [options] - As for fetchGiteaFileContent.
+ * @returns {Promise<Array<{name: string, path: string, type: string}>|null>} The folder's entries, or null when the
+ *   folder is not there (a 404).
+ * @throws {Error} If the fetch fails or the answer is not a folder listing.
+ */
+async function fetchGiteaFolder(appOwner, appName, folderPath, options) {
+    const encodedPath = folderPath.split("/").map(encodeURIComponent).join("/");
+    const url = `https://altinn.studio/repos/api/v1/repos/${appOwner}/${appName}/contents/${encodedPath}?ref=${encodeURIComponent(giteaBranch())}`;
+    const content = await fetchGiteaUrl(url, appOwner, appName, folderPath, options);
+    if (content === null) {
+        return null;
+    }
+    const entries = JSON.parse(content);
+    // The contents API answers a single object for a file, so anything but a list means the path is not a folder.
+    if (!Array.isArray(entries)) {
+        throw new Error(`${folderPath} is not a folder`);
+    }
+    return entries;
+}
+
+/**
+ * Fetches a URL from Altinn Studio with the Gitea token, inside the shared request budget.
+ *
+ * @async
+ * @param {string} url - The URL to fetch.
+ * @param {string} appOwner - The owner of the application repository, for the report.
+ * @param {string} appName - The name of the application repository, for the report.
+ * @param {string} filePath - The repository path the URL is for, for the report.
+ * @param {Object} [options] - As for fetchGiteaFileContent.
+ * @returns {Promise<string|null>} The answer, or null for a 404.
+ * @throws {Error} If the fetch operation fails or the response is not OK.
+ */
+async function fetchGiteaUrl(url, appOwner, appName, filePath, { optional = false } = {}) {
     const token = process.env.GITEA_TOKEN;
     // Fail fast with a clear message when the token is missing. Without it Altinn Studio returns an HTML login page,
     // which otherwise surfaces later as a confusing "Premature end of data in tag div" XML parse error.
@@ -213,11 +265,6 @@ async function fetchGiteaFileContent(appOwner, appName, filePath, { optional = f
         throw error;
     }
 }
-
-/**
- * The default display layout used when an app does not define its own `layoutFiles`.
- */
-const DEFAULT_DISPLAY_LAYOUT_FILE = { name: "DisplayLayout", path: "App/ui/form/layouts/DisplayLayout.json" };
 
 /**
  * Fetches a JSON file from an Altinn Studio app repository and parses it.
@@ -295,44 +342,112 @@ async function getSubFormLayout(appOwner, appName, subFormDataType) {
 }
 
 /**
- * Fetches the display layouts for all Altinn Studio apps and their associated subforms, and returns them as an array of layout objects.
+ * Whether a page has at least one custom component, which is what makes it a display layout: the pages the custom
+ * components render, as opposed to the form pages made of Altinn's own components.
  *
- * This function iterates over the list of Altinn Studio apps, fetches every display layout for each app (as defined by its `layoutFiles`,
- * falling back to a single default layout), and if the app has associated subforms it also fetches the display layouts for those subforms.
- * The resulting array holds one object per app, with the app owner, app name, data type, an array of named display layouts, and the subforms it
- * carries, each with the layout fetched from that app's repository. A subform is not an entry of its own: it is only ever seen through an app.
+ * @param {Object} layout - The parsed page.
+ * @returns {boolean}
+ */
+export function hasCustomComponent(layout) {
+    const components = layout?.data?.layout;
+    return Array.isArray(components) && components.some((component) => component?.type === "Custom" && component?.tagName?.length > 0);
+}
+
+/**
+ * The layout sets whose pages count as the app's own: every set in App/ui/layout-sets.json except the sets of the
+ * subforms the catalogue lists, which are fetched as subforms. An app with no layout-sets.json has one set, in App/ui.
  *
- * A layout file that cannot be fetched or parsed is left out and reported. An app none of whose layout files could be read is left out
+ * @async
+ * @param {string} appOwner - The owner of the application repository.
+ * @param {string} appName - The name of the application repository.
+ * @param {Array<{dataType: string}>} [subForms] - The app's subforms in the catalogue.
+ * @returns {Promise<Array<{id: string|null, folder: string}>>} Each set's id and the folder its pages are in.
+ * @throws {Error} If layout-sets.json cannot be fetched or read.
+ */
+async function getLayoutSets(appOwner, appName, subForms) {
+    const layoutSets = await fetchGiteaJson(appOwner, appName, "App/ui/layout-sets.json", { optional: true });
+    if (!layoutSets) {
+        return [{ id: null, folder: "App/ui/layouts" }];
+    }
+    const subformSetIds = new Set((subForms ?? []).map((subForm) => `subform-${subForm.dataType}`));
+    return (Array.isArray(layoutSets.sets) ? layoutSets.sets : [])
+        .filter((set) => typeof set?.id === "string" && set.id.length > 0 && !subformSetIds.has(set.id))
+        .map((set) => ({ id: set.id, folder: `App/ui/${set.id}/layouts` }));
+}
+
+/**
+ * Fetches every page in one layout set, the way app-lib reads them: every .json file in the set's layouts folder.
+ *
+ * A page that cannot be fetched or parsed is left out and reported, and so is a set whose folder cannot be listed.
+ *
+ * @async
+ * @param {string} appOwner - The owner of the application repository.
+ * @param {string} appName - The name of the application repository.
+ * @param {{id: string|null, folder: string}} layoutSet - The set, from getLayoutSets.
+ * @returns {Promise<Array<{name: string, path: string, layoutSet: string|null, layout: Object}>>} The set's pages, in file name order.
+ */
+async function getLayoutSetPages(appOwner, appName, layoutSet) {
+    const scope = `${appOwner}/${appName}`;
+    let entries;
+    try {
+        entries = await fetchGiteaFolder(appOwner, appName, layoutSet.folder, { optional: true });
+    } catch (error) {
+        log.error({ scope, category: "Layout set not listed", message: layoutSet.folder, detail: error.message });
+        return [];
+    }
+    const pageFiles = (entries ?? [])
+        .filter((entry) => entry?.type === "file" && typeof entry.name === "string" && entry.name.toLowerCase().endsWith(".json"))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    const pages = await Promise.all(
+        // One page that cannot be read costs that page, not the app's other pages.
+        pageFiles.map(async (entry) => {
+            const name = entry.name.slice(0, -".json".length);
+            const path = `${layoutSet.folder}/${entry.name}`;
+            try {
+                const layout = await fetchDisplayLayoutFromAltinnStudio(appOwner, appName, path);
+                return layout ? { name, path, layoutSet: layoutSet.id, layout } : null;
+            } catch (error) {
+                log.error({ scope, category: "Layout not fetched", message: path, detail: error.message });
+                return null;
+            }
+        })
+    );
+    return pages.filter((page) => page !== null);
+}
+
+/**
+ * Fetches the layouts for all Altinn Studio apps and their associated subforms, and returns them as an array of layout objects.
+ *
+ * Each app's pages are found in the app itself rather than listed by hand: every .json file in the layouts folder of
+ * each set in its layout-sets.json. A page with a custom component goes in `displayLayouts`, every other page in
+ * `formLayouts`. If the app has associated subforms, their layouts are fetched too. The resulting array holds one
+ * object per app, with the app owner, app name, data type, its display layouts, its form layouts, and the subforms it
+ * carries, each with the layout fetched from that app's repository. A subform is not an entry of its own: it is only
+ * ever seen through an app.
+ *
+ * A page that cannot be fetched or parsed is left out and reported. An app none of whose pages could be read is left out
  * as well, so the array can be shorter than the catalogue.
  *
  * @async
  * @function
- * @returns {Promise<Array<Object>>} A promise that resolves to an array of display layout objects, one per Altinn Studio app that has one.
+ * @returns {Promise<Array<Object>>} A promise that resolves to an array of layout objects, one per Altinn Studio app that has a page.
  */
 export async function getDisplayLayouts() {
-    const layoutPromises = altinnStudioApps.map(({ appOwner, appName, dataType, layoutFiles, subForms }) => {
-        const layoutFilesToFetch = layoutFiles?.length ? layoutFiles : [DEFAULT_DISPLAY_LAYOUT_FILE];
-        return Promise.all(
-            // One file that cannot be read costs that file, not the app's other layouts.
-            layoutFilesToFetch.map(async ({ name, path }) => {
-                try {
-                    const layout = await fetchDisplayLayoutFromAltinnStudio(appOwner, appName, path);
-                    if (!layout) {
-                        return null;
-                    }
-                    log.ok({ scope: `${appOwner}/${appName}`, category: "Display layout", message: name });
-                    return { name, path, layout };
-                } catch (error) {
-                    log.error({ scope: `${appOwner}/${appName}`, category: "Display layout not fetched", message: name, detail: error.message });
-                    return null;
-                }
-            })
-        )
-            .then(async (fetchedLayouts) => {
-                const displayLayouts = fetchedLayouts.filter((displayLayout) => displayLayout !== null);
-                if (!displayLayouts.length) {
+    const layoutPromises = altinnStudioApps.map(({ appOwner, appName, dataType, subForms }) => {
+        return getLayoutSets(appOwner, appName, subForms)
+            .then((layoutSets) => Promise.all(layoutSets.map((layoutSet) => getLayoutSetPages(appOwner, appName, layoutSet))))
+            .then(async (pagesPerSet) => {
+                const pages = pagesPerSet.flat();
+                if (!pages.length) {
                     throw new Error(`No layout found for ${appOwner}/${appName}`);
                 }
+                const displayLayouts = pages.filter((page) => hasCustomComponent(page.layout));
+                const formLayouts = pages.filter((page) => !hasCustomComponent(page.layout));
+                log.ok({
+                    scope: `${appOwner}/${appName}`,
+                    category: "Layouts",
+                    message: `${displayLayouts.length} display, ${formLayouts.length} form`
+                });
                 if (subForms) {
                     subForms = await Promise.all(
                         subForms.map(async (subForm) => {
@@ -350,6 +465,7 @@ export async function getDisplayLayouts() {
                     appName,
                     dataType,
                     displayLayouts,
+                    formLayouts,
                     subForms
                 };
             })

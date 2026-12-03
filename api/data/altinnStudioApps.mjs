@@ -12,16 +12,14 @@ import { appCatalogue } from "@arkitektum/ftpb-app-catalogue";
  * than sharing the list. So the list is projected on the way in.
  *
  * @typedef {{appName: string, dataType: string}} SubFormEntry
- * @typedef {{name: string, path: string}} LayoutFileEntry
- * @type {Array<{appOwner: string, appName: string, dataType: string, subForms?: SubFormEntry[], layoutFiles?: LayoutFileEntry[]}>}
+ * @type {Array<{appOwner: string, appName: string, dataType: string, subForms?: SubFormEntry[]}>}
  */
 const altinnStudioApps = appCatalogue.map((app) => ({
     appOwner: app.org,
     appName: app.app,
     dataType: app.dataType,
     // Left out when an app has none, so every app without subforms answers the same way in `getDisplayLayouts`.
-    ...(app.subForms.length > 0 ? { subForms: app.subForms.map((subForm) => ({ appName: subForm.app, dataType: subForm.dataType })) } : {}),
-    ...(app.layoutFiles ? { layoutFiles: app.layoutFiles } : {})
+    ...(app.subForms.length > 0 ? { subForms: app.subForms.map((subForm) => ({ appName: subForm.app, dataType: subForm.dataType })) } : {})
 }));
 
 export default altinnStudioApps;

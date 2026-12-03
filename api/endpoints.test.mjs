@@ -108,7 +108,12 @@ describe("the routes that fan out to Altinn Studio", () => {
     });
 
     it("answers one display layout entry per app, with each subform under the app carrying it", async () => {
-        stubUpstreams((url) => (url.endsWith(".json") ? { data: { layout: [] } } : null));
+        // No layout-sets.json, so each app has one set in App/ui/layouts, holding one page.
+        stubUpstreams((url) => {
+            if (url.includes("/contents/")) return [{ name: "Page.json", type: "file" }];
+            if (url.endsWith("layout-sets.json")) return null;
+            return url.endsWith(".json") ? { data: { layout: [] } } : null;
+        });
 
         const { status, body } = await call("/api/displayLayouts");
 

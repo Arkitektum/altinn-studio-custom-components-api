@@ -11,6 +11,7 @@ import {
     getLatestPackageVersions,
     getPackageVersions,
     getSubformDataModels,
+    hasCustomComponent,
     supportedResourceLanguage
 } from "./functions.mjs";
 import altinnStudioApps from "../data/altinnStudioApps.mjs";
@@ -1213,48 +1214,180 @@ test("keeps an app whose App.csproj is missing or fails, with no Dibk.Ftpb.Commo
     assert.equal(byApp(altinnStudioApps[2]).packageVersions.dibkFtpbCommonAltinnApps, "1.0.0");
 });
 
-/** Gitea answering every layout file with a small layout, a 500 for the paths in `failing`, and broken JSON for those in `broken`. */
-function stubLayouts({ failing = [], broken = [] } = {}) {
+const customPage = {
+    data: {
+        layout: [
+            { id: "a", type: "Custom", tagName: "custom-field-data" },
+            { id: "b", type: "Header" }
+        ]
+    }
+};
+const formPage = { data: { layout: [{ id: "c", type: "Group", textResourceBindings: { title: "resource.x.title" } }] } };
+
+/**
+ * Gitea serving the same repository for every app, from `files` (repository path to parsed content). A folder is
+ * listed from the paths under it. Paths in `failing` answer 500, and paths in `broken` answer text that is not JSON.
+ * Every requested URL is collected in the returned list.
+ */
+function stubRepository(files, { failing = [], broken = [] } = {}) {
+    const urls = [];
     globalThis.fetch = async (url) => {
         const target = String(url);
-        if (failing.some((path) => target.endsWith(path))) {
+        urls.push(target);
+        const contents = target.match(/\/api\/v1\/repos\/[^/]+\/[^/]+\/contents\/(.+)\?ref=/);
+        const filePath = contents ? decodeURIComponent(contents[1]) : target.split("/raw/branch/master/")[1];
+        if (failing.includes(filePath)) {
             return { ok: false, status: 500, statusText: "Internal Server Error", text: async () => "" };
         }
-        if (broken.some((path) => target.endsWith(path))) {
+        if (broken.includes(filePath)) {
             return { ok: true, status: 200, text: async () => "{ not json" };
         }
-        if (target.includes("/layouts/") && target.endsWith(".json")) {
-            return { ok: true, status: 200, text: async () => JSON.stringify({ data: { layout: [{ id: target.split("/").at(-1) }] } }) };
+        if (contents) {
+            const entries = Object.keys(files)
+                .filter((path) => path.startsWith(`${filePath}/`))
+                .map((path) => path.slice(filePath.length + 1))
+                .map((rest) => (rest.includes("/") ? { name: rest.split("/")[0], type: "dir" } : { name: rest, type: "file" }));
+            return entries.length
+                ? { ok: true, status: 200, text: async () => JSON.stringify(entries) }
+                : { ok: false, status: 404, text: async () => "" };
         }
-        return { ok: false, status: 404, text: async () => "" };
+        return filePath in files
+            ? { ok: true, status: 200, text: async () => JSON.stringify(files[filePath]) }
+            : { ok: false, status: 404, text: async () => "" };
     };
+    return urls;
 }
 
-const displayLayoutsOf = (result, appName) => result.find((entry) => entry.appName === appName)?.displayLayouts.map((layout) => layout.name);
+const appEntry = (result, app) => result.find((entry) => entry.appOwner === app.appOwner && entry.appName === app.appName);
+const namesOf = (layouts) => layouts?.map((layout) => layout.name);
 
-test("keeps an app's other layouts when one of its layout files cannot be fetched", async () => {
-    stubLayouts({ failing: ["App/ui/form/layouts/UttalelsePdf.json"] });
+test("splits an app's pages into display layouts with a custom component and form layouts without", async () => {
+    stubRepository({
+        "App/ui/layout-sets.json": { sets: [{ id: "form" }] },
+        "App/ui/form/layouts/vedlegg.json": formPage,
+        "App/ui/form/layouts/DisplayLayout.json": customPage,
+        "App/ui/form/layouts/Oversendelse.json": formPage
+    });
 
-    const result = await getDisplayLayouts();
+    const entry = appEntry(await getDisplayLayouts(), altinnStudioApps[0]);
 
-    assert.deepEqual(displayLayoutsOf(result, "hoeringettersynuttalelse-v2"), ["Uttalelse"]);
-    assert.equal(result.length, altinnStudioApps.length, "every app still has a layout to show");
+    assert.deepEqual(entry.displayLayouts, [
+        { name: "DisplayLayout", path: "App/ui/form/layouts/DisplayLayout.json", layoutSet: "form", layout: customPage }
+    ]);
+    assert.deepEqual(namesOf(entry.formLayouts), ["Oversendelse", "vedlegg"]);
+    assert.deepEqual(entry.formLayouts[0], {
+        name: "Oversendelse",
+        path: "App/ui/form/layouts/Oversendelse.json",
+        layoutSet: "form",
+        layout: formPage
+    });
 });
 
-test("keeps an app's other layouts when one of its layout files is not valid JSON", async () => {
-    stubLayouts({ broken: ["App/ui/eiendommerIPlanomraadet/layouts/eiendommerSomInngaarIPlanomraadet.json"] });
+test("reads the pages of every layout set, and nothing in a layouts folder but its .json files", async () => {
+    const urls = stubRepository({
+        "App/ui/layout-sets.json": { sets: [{ id: "form" }, { id: "eiendommer" }] },
+        "App/ui/form/layouts/DisplayLayout.json": customPage,
+        "App/ui/form/layouts/notes.txt": "not a page",
+        "App/ui/form/layouts/old.json/Archived.json": customPage,
+        "App/ui/eiendommer/layouts/Eiendommer.json": customPage
+    });
 
-    const result = await getDisplayLayouts();
+    const entry = appEntry(await getDisplayLayouts(), altinnStudioApps[0]);
 
-    assert.deepEqual(displayLayoutsOf(result, "hoeringettersyn-v2"), ["DisplayLayout"]);
+    assert.deepEqual(
+        entry.displayLayouts.map((layout) => `${layout.layoutSet}/${layout.name}`),
+        ["form/DisplayLayout", "eiendommer/Eiendommer"]
+    );
+    assert.deepEqual(entry.formLayouts, []);
+    assert.ok(!urls.some((url) => url.endsWith("/layouts/old.json")), "a folder named like a page was fetched as one");
 });
 
-test("leaves out an app none of whose layout files could be read", async () => {
-    stubLayouts({ failing: ["App/ui/form/layouts/Uttalelse.json", "App/ui/form/layouts/UttalelsePdf.json"] });
+test("leaves the layout sets of the app's catalogued subforms to the subforms", async () => {
+    const app = altinnStudioApps.find((candidate) => candidate.subForms?.length);
+    const subformSet = `subform-${app.subForms[0].dataType}`;
+    const urls = stubRepository({
+        "App/ui/layout-sets.json": { sets: [{ id: "form" }, { id: subformSet }] },
+        "App/ui/form/layouts/DisplayLayout.json": customPage,
+        [`App/ui/${subformSet}/layouts/${app.subForms[0].dataType}.json`]: customPage
+    });
+
+    const entry = appEntry(await getDisplayLayouts(), app);
+
+    assert.deepEqual(namesOf(entry.displayLayouts), ["DisplayLayout"]);
+    assert.ok(entry.subForms[0].layout, "the subform still carries its layout");
+    const ownUrls = urls.filter((url) => url.includes(`/repos/${app.appOwner}/${app.appName}/`));
+    assert.ok(
+        ownUrls.some((url) => url.includes("/contents/App/ui/form/layouts")),
+        "the app's own set was not listed"
+    );
+    assert.ok(!ownUrls.some((url) => url.includes(`/contents/App/ui/${subformSet}/`)), "the subform's set was listed as the app's own");
+});
+
+test("reads App/ui/layouts for an app with no layout-sets.json", async () => {
+    stubRepository({ "App/ui/layouts/DisplayLayout.json": customPage, "App/ui/layouts/Skjema.json": formPage });
+
+    const entry = appEntry(await getDisplayLayouts(), altinnStudioApps[0]);
+
+    assert.deepEqual(namesOf(entry.displayLayouts), ["DisplayLayout"]);
+    assert.deepEqual(namesOf(entry.formLayouts), ["Skjema"]);
+    assert.equal(entry.displayLayouts[0].layoutSet, null);
+});
+
+test("keeps an app's other pages when one page cannot be fetched or is not valid JSON", async () => {
+    stubRepository(
+        {
+            "App/ui/layout-sets.json": { sets: [{ id: "form" }] },
+            "App/ui/form/layouts/A.json": customPage,
+            "App/ui/form/layouts/B.json": customPage,
+            "App/ui/form/layouts/C.json": formPage
+        },
+        { failing: ["App/ui/form/layouts/A.json"], broken: ["App/ui/form/layouts/C.json"] }
+    );
 
     const result = await getDisplayLayouts();
 
-    assert.equal(displayLayoutsOf(result, "hoeringettersynuttalelse-v2"), undefined);
-    assert.equal(displayLayoutsOf(result, "varselplanoppstartuttalelse-v4"), undefined);
-    assert.equal(result.length, altinnStudioApps.length - 2);
+    assert.deepEqual(namesOf(appEntry(result, altinnStudioApps[0]).displayLayouts), ["B"]);
+    assert.deepEqual(appEntry(result, altinnStudioApps[0]).formLayouts, []);
+    assert.equal(result.length, altinnStudioApps.length, "every app still has a page to show");
+});
+
+test("keeps an app's other layout sets when one set's folder cannot be listed", async () => {
+    stubRepository(
+        {
+            "App/ui/layout-sets.json": { sets: [{ id: "form" }, { id: "broken" }, { id: "missing" }] },
+            "App/ui/form/layouts/DisplayLayout.json": customPage,
+            "App/ui/broken/layouts/Other.json": customPage
+        },
+        { failing: ["App/ui/broken/layouts"] }
+    );
+
+    const entry = appEntry(await getDisplayLayouts(), altinnStudioApps[0]);
+
+    assert.deepEqual(namesOf(entry.displayLayouts), ["DisplayLayout"]);
+});
+
+test("keeps an app that has form pages but no display layout", async () => {
+    stubRepository({ "App/ui/layout-sets.json": { sets: [{ id: "form" }] }, "App/ui/form/layouts/Skjema.json": formPage });
+
+    const entry = appEntry(await getDisplayLayouts(), altinnStudioApps[0]);
+
+    assert.deepEqual(entry.displayLayouts, []);
+    assert.deepEqual(namesOf(entry.formLayouts), ["Skjema"]);
+});
+
+test("leaves out an app none of whose pages could be read, or whose layout-sets.json cannot be read", async () => {
+    stubRepository({ "App/ui/layout-sets.json": { sets: [{ id: "form" }] } }, { failing: [] });
+    assert.deepEqual(await getDisplayLayouts(), []);
+
+    // The pages an app without layout-sets.json would have are there, so reading the failure as "no file" would show.
+    stubRepository({ "App/ui/layouts/DisplayLayout.json": customPage }, { failing: ["App/ui/layout-sets.json"] });
+    assert.deepEqual(await getDisplayLayouts(), [], "an unreadable layout-sets.json is not the same as none");
+});
+
+test("counts a page as a display layout only for a custom component with a tag name", () => {
+    assert.equal(hasCustomComponent(customPage), true);
+    assert.equal(hasCustomComponent(formPage), false);
+    assert.equal(hasCustomComponent({ data: { layout: [{ id: "a", type: "Custom" }] } }), false);
+    assert.equal(hasCustomComponent({ data: {} }), false);
+    assert.equal(hasCustomComponent(null), false);
 });
