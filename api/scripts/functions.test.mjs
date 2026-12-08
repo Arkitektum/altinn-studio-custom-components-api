@@ -1252,7 +1252,7 @@ function stubRepository(files, { failing = [], broken = [] } = {}) {
                 : { ok: false, status: 404, text: async () => "" };
         }
         return filePath in files
-            ? { ok: true, status: 200, text: async () => JSON.stringify(files[filePath]) }
+            ? { ok: true, status: 200, text: async () => (typeof files[filePath] === "string" ? files[filePath] : JSON.stringify(files[filePath])) }
             : { ok: false, status: 404, text: async () => "" };
     };
     return urls;
@@ -1424,6 +1424,30 @@ test("carries the footer's items", async () => {
     assert.deepEqual(appEntry(await getDisplayLayouts(), altinnStudioApps[0]).footer, items);
 });
 
+test("carries the text resource keys the process names, each once", async () => {
+    const bpmn = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process">
+  <bpmn:process id="Process_1">
+    <bpmn:serviceTask id="Task_1"><bpmn:extensionElements><altinn:taskExtension>
+      <altinn:pdfConfig><altinn:filenameTextResourceKey>altinn.formPdfFileName</altinn:filenameTextResourceKey></altinn:pdfConfig>
+    </altinn:taskExtension></bpmn:extensionElements></bpmn:serviceTask>
+    <bpmn:serviceTask id="Task_2"><bpmn:extensionElements><altinn:taskExtension>
+      <altinn:pdfConfig><altinn:filenameTextResourceKey>
+        altinn.vedleggFileName
+      </altinn:filenameTextResourceKey></altinn:pdfConfig>
+      <altinn:pdfConfig><altinn:filenameTextResourceKey>altinn.formPdfFileName</altinn:filenameTextResourceKey></altinn:pdfConfig>
+      <altinn:pdfConfig><altinn:filenameTextResourceKey></altinn:filenameTextResourceKey></altinn:pdfConfig>
+    </altinn:taskExtension></bpmn:extensionElements></bpmn:serviceTask>
+  </bpmn:process>
+</bpmn:definitions>`;
+    stubRepository({ ...pages, "App/config/process/process.bpmn": bpmn });
+
+    assert.deepEqual(appEntry(await getDisplayLayouts(), altinnStudioApps[0]).processTextResourceKeys, [
+        "altinn.formPdfFileName",
+        "altinn.vedleggFileName"
+    ]);
+});
+
 test("answers no option lists and no footer for an app that has neither", async () => {
     stubRepository(pages);
 
@@ -1431,6 +1455,7 @@ test("answers no option lists and no footer for an app that has neither", async 
 
     assert.deepEqual(entry.optionLists, []);
     assert.equal(entry.footer, null);
+    assert.equal(entry.processTextResourceKeys, null);
 });
 
 test("keeps an app's other option lists when one cannot be fetched, is not valid JSON or is not a list", async () => {
@@ -1463,5 +1488,10 @@ test("keeps the app and its layouts when its option lists or footer cannot be re
     stubRepository({ ...pages, "App/ui/footer.json": { footer: [] } }, { failing: ["App/ui/footer.json"] });
     entry = appEntry(await getDisplayLayouts(), altinnStudioApps[0]);
     assert.equal(entry.footer, null, "a footer.json that cannot be fetched");
+    assert.deepEqual(namesOf(entry.displayLayouts), ["DisplayLayout"]);
+
+    stubRepository({ ...pages, "App/config/process/process.bpmn": "<bpmn/>" }, { failing: ["App/config/process/process.bpmn"] });
+    entry = appEntry(await getDisplayLayouts(), altinnStudioApps[0]);
+    assert.equal(entry.processTextResourceKeys, null, "a process.bpmn that cannot be fetched");
     assert.deepEqual(namesOf(entry.displayLayouts), ["DisplayLayout"]);
 });

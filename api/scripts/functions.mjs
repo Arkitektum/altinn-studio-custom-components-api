@@ -487,6 +487,30 @@ async function getFooter(appOwner, appName) {
 }
 
 /**
+ * Reads the text resource keys an app's process names, from the filenameTextResourceKey elements in
+ * App/config/process/process.bpmn, which give the file names of the PDFs the process makes.
+ *
+ * @async
+ * @param {string} appOwner - The owner of the application repository.
+ * @param {string} appName - The name of the application repository.
+ * @returns {Promise<string[]|null>} Each key once, in the order the process names them, or null when the app has no
+ *   process.bpmn or it cannot be fetched, which is reported.
+ */
+async function getProcessTextResourceKeys(appOwner, appName) {
+    try {
+        const bpmn = await fetchGiteaFileContent(appOwner, appName, "App/config/process/process.bpmn", { optional: true });
+        if (!bpmn) {
+            return null;
+        }
+        const keys = [...bpmn.matchAll(/<(?:[\w.-]+:)?filenameTextResourceKey>\s*([^<]*?)\s*<\//g)].map((match) => match[1]).filter(Boolean);
+        return [...new Set(keys)];
+    } catch (error) {
+        log.error({ scope: `${appOwner}/${appName}`, category: "Process not fetched", detail: error.message });
+        return null;
+    }
+}
+
+/**
  * Fetches the layouts for all Altinn Studio apps and their associated subforms, and returns them as an array of layout objects.
  *
  * Each app's pages are found in the app itself rather than listed by hand: every .json file in the layouts folder of
@@ -495,7 +519,8 @@ async function getFooter(appOwner, appName) {
  * object per app, with the app owner, app name, data type, its display layouts, its form layouts, and the subforms it
  * carries, each with the layout fetched from that app's repository. A subform is not an entry of its own: it is only
  * ever seen through an app. Each app also carries the other files that bind text resources: its option lists in
- * `optionLists` and its footer's items in `footer`.
+ * `optionLists`, its footer's items in `footer`, and the text resource keys its process.bpmn names in
+ * `processTextResourceKeys`.
  *
  * A page that cannot be fetched or parsed is left out and reported. An app none of whose pages could be read is left out
  * as well, so the array can be shorter than the catalogue.
@@ -532,7 +557,11 @@ export async function getDisplayLayouts() {
                         })
                     );
                 }
-                const [optionLists, footer] = await Promise.all([getOptionLists(appOwner, appName), getFooter(appOwner, appName)]);
+                const [optionLists, footer, processTextResourceKeys] = await Promise.all([
+                    getOptionLists(appOwner, appName),
+                    getFooter(appOwner, appName),
+                    getProcessTextResourceKeys(appOwner, appName)
+                ]);
                 return {
                     appOwner,
                     appName,
@@ -541,6 +570,7 @@ export async function getDisplayLayouts() {
                     formLayouts,
                     optionLists,
                     footer,
+                    processTextResourceKeys,
                     subForms
                 };
             })
