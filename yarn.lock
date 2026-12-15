@@ -12,10 +12,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@arkitektum/ftpb-testmotor-client@npm:^2.1.0":
-  version: 2.1.0
-  resolution: "@arkitektum/ftpb-testmotor-client@npm:2.1.0"
-  checksum: 10c0/8ab1bb0cf446635e962f52415f6e3256b7e9a590bff4b5cb2ddbd3a6958d265042e9a33168951bdcd1b917e83dc054634a3fb717a2b37e6703462ca7fca21d1e
+"@arkitektum/ftpb-testmotor-client@npm:^2.1.1":
+  version: 2.1.1
+  resolution: "@arkitektum/ftpb-testmotor-client@npm:2.1.1"
+  checksum: 10c0/1931002797bda81a4cf051f7821c02b8c8d4c55d880bd095338264e5287519c3fd54768657ed5e44e4adb612b833ffdf178b4fa5bc664ee5898dd24d1b63d494
   languageName: node
   linkType: hard
 
@@ -418,7 +418,7 @@ __metadata:
   resolution: "altinn-studio-custom-components-api@workspace:."
   dependencies:
     "@arkitektum/ftpb-app-catalogue": "npm:^2.0.0"
-    "@arkitektum/ftpb-testmotor-client": "npm:^2.1.0"
+    "@arkitektum/ftpb-testmotor-client": "npm:^2.1.1"
     "@eslint/js": "npm:^10.0.1"
     "@microsoft/eslint-formatter-sarif": "npm:^3.1.0"
     cors: "npm:^2.8.6"
