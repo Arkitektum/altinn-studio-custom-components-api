@@ -5,10 +5,10 @@ __metadata:
   version: 10
   cacheKey: 10c0
 
-"@arkitektum/ftpb-app-catalogue@npm:^2.0.0":
-  version: 2.0.0
-  resolution: "@arkitektum/ftpb-app-catalogue@npm:2.0.0"
-  checksum: 10c0/355a9b16b02684cd8c3bf5e28d364e0807306a1d685b9187ff333ce7ac62b78689aa03ac7933943d75a1d8a07814a9ead9a639505bfdf7d2301b6f4e987b857e
+"@arkitektum/ftpb-app-catalogue@npm:^2.1.0":
+  version: 2.1.0
+  resolution: "@arkitektum/ftpb-app-catalogue@npm:2.1.0"
+  checksum: 10c0/d46b32c756504f923848bc4bba694c39f38b08794d3d7f9abcee6c9f5f2a3e91373d22081e3ef0f409f196cfeb6347e28778966e1f428654b6e0f8d940ecfbf9
   languageName: node
   linkType: hard
 
@@ -417,7 +417,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "altinn-studio-custom-components-api@workspace:."
   dependencies:
-    "@arkitektum/ftpb-app-catalogue": "npm:^2.0.0"
+    "@arkitektum/ftpb-app-catalogue": "npm:^2.1.0"
     "@arkitektum/ftpb-testmotor-client": "npm:^2.1.1"
     "@eslint/js": "npm:^10.0.1"
     "@microsoft/eslint-formatter-sarif": "npm:^3.1.0"
