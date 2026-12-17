@@ -152,14 +152,7 @@ export async function getLatestPackageVersions() {
  * @throws {Error} If the fetch operation fails or the response is not OK.
  */
 async function fetchGiteaFileContent(appOwner, appName, filePath, options) {
-    const encodedOwner = encodeURIComponent(appOwner);
-    const encodedAppName = encodeURIComponent(appName);
-    const encodedBranch = encodeURIComponent(giteaBranch());
-    const encodedFilePath = filePath
-        .split("/")
-        .map((segment) => encodeURIComponent(segment))
-        .join("/");
-    const url = `https://altinn.studio/repos/${encodedOwner}/${encodedAppName}/raw/branch/${encodedBranch}/${encodedFilePath}`;
+    const url = `https://altinn.studio/repos/${appOwner}/${appName}/raw/branch/${giteaBranch()}/${filePath}`;
     return fetchGiteaUrl(url, appOwner, appName, filePath, options);
 }
 
@@ -640,13 +633,16 @@ async function fetchAppResourceFile(appOwner, appName, language = "nb") {
  * @throws {Error} If Altinn Studio cannot be reached or answers with an error other than a 404.
  */
 export async function getAppResourceFileText(appOwner, appName, language) {
-    if (!resourceValueLanguages.includes(language)) {
+    // The request only picks an entry. The URL is built from the catalogue and the language list, so the token can only
+    // ever fetch a tracked app's resource file, whatever the request holds.
+    const trackedLanguage = resourceValueLanguages.find((entry) => entry === language);
+    const trackedApp = altinnStudioApps.find((app) => app.appOwner === appOwner && app.appName === appName);
+    if (!trackedLanguage || !trackedApp) {
         return null;
     }
-    if (!altinnStudioApps.some((app) => app.appOwner === appOwner && app.appName === appName)) {
-        return null;
-    }
-    return fetchGiteaFileContent(appOwner, appName, `App/config/texts/resource.${language}.json`, { optional: true });
+    return fetchGiteaFileContent(trackedApp.appOwner, trackedApp.appName, `App/config/texts/resource.${trackedLanguage}.json`, {
+        optional: true
+    });
 }
 
 /**
