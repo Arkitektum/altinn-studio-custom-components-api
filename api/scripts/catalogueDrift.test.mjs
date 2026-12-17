@@ -10,7 +10,8 @@ import altinnStudioApps from "../data/altinnStudioApps.mjs";
  */
 const catalogue = [
     { appOwner: "dibk", appName: "an-v2", dataType: "AN" },
-    { appOwner: "dibk", appName: "fa-v3", dataType: "FA" },
+    { appOwner: "dibk", appName: "varselplanoppstartuttalelse-v3", dataType: "Planuttalelse" },
+    { appOwner: "dibk", appName: "varselplanoppstartuttalelse-v4", dataType: "Planuttalelse" },
     { appOwner: "dibk", appName: "fa-v5", dataType: "FA" },
     { appOwner: "dibk", appName: "hoeringettersynuttalelse-v2", dataType: "HoeringOgOffentligEttersynUttalelse" },
     { appOwner: "dibk", appName: "ts-v1", dataType: "TS" },
@@ -24,7 +25,8 @@ const catalogue = [
 
 const testmotorApps = [
     { appId: "dibk/an-v2", mainFormId: "AN" },
-    { appId: "dibk/fa-v3", mainFormId: "FA" },
+    { appId: "dibk/varselplanoppstartuttalelse-v3", mainFormId: "Planuttalelse" },
+    { appId: "dibk/varselplanoppstartuttalelse-v4", mainFormId: "Planuttalelse" },
     { appId: "dibk/fa-v5", mainFormId: "FA" },
     { appId: "dibk/es-v2", mainFormId: "ES" },
     { appId: "dibk/varselplanoppstart-v4", mainFormId: "Planvarsel" }
@@ -95,15 +97,15 @@ test("gives every catalogue app exactly one coverage entry", () => {
 });
 
 test("does not credit a disk folder that two apps claim", () => {
-    // A folder named FA cannot say whether it is fa-v3's or fa-v5's, so it counts for neither, the same rule
-    // getJsonExampleData applies, so this report matches what the dashboard actually shows.
+    // A folder named Planuttalelse cannot say whether it is varselplanoppstartuttalelse-v3's or -v4's, so it counts
+    // for neither. That is the rule getJsonExampleData applies, so this report matches what the dashboard shows.
     const drift = compare({
         testmotorApps: [{ appId: "dibk/an-v2", mainFormId: "AN" }],
-        formDataTypesOnDisk: new Set(["FA"])
+        formDataTypesOnDisk: new Set(["Planuttalelse"])
     });
 
-    assert.equal(sourceFor(drift, "fa-v3"), "none");
-    assert.equal(sourceFor(drift, "fa-v5"), "none");
+    assert.equal(sourceFor(drift, "varselplanoppstartuttalelse-v3"), "none");
+    assert.equal(sourceFor(drift, "varselplanoppstartuttalelse-v4"), "none");
 });
 
 test("credits a disk folder only one app claims", () => {

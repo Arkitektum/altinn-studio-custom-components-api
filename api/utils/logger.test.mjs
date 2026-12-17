@@ -33,8 +33,8 @@ afterEach(() => {
 
 test("prints one report per run, listing the affected source and a totals row", async () => {
     await withRunLog("Example data", async () => {
-        log.ok({ scope: "dibk/ig-v3", category: "Example data", message: "01_Standard.xml" });
-        log.ok({ scope: "dibk/ig-v3", category: "Example data", message: "02_AnsvarligSoker.xml" });
+        log.ok({ scope: "dibk/ig-v5", category: "Example data", message: "01_Standard.xml" });
+        log.ok({ scope: "dibk/ig-v5", category: "Example data", message: "02_AnsvarligSoker.xml" });
         log.warn({ scope: "dibk/rs-v4", category: "File not found in Altinn Studio", message: "App/config/texts/resource.nn.json" });
     });
 
@@ -51,7 +51,7 @@ test("prints one report per run, listing the affected source and a totals row", 
 
 test("reduces an all-clear run to a single line", async () => {
     await withRunLog("Package versions", async () => {
-        log.ok({ scope: "dibk/ig-v3", category: "Package versions" });
+        log.ok({ scope: "dibk/ig-v5", category: "Package versions" });
         log.ok({ scope: "dibk/rs-v4", category: "Package versions" });
     });
 
@@ -214,14 +214,14 @@ const findRun = (name) => getDiagnostics().runs.find((run) => run.name === name)
 
 test("serves the last outcome of a run as structured diagnostics", async () => {
     await withRunLog("diagnostics-versions", async () => {
-        log.ok({ scope: "dibk/ig-v3", category: "Package versions", message: "16.7.2" });
+        log.ok({ scope: "dibk/ig-v5", category: "Package versions", message: "16.7.2" });
         log.error({ scope: "dibk/ko-v2", category: "Package versions not resolved", detail: "App/package-lock.json not found in the repository" });
     });
 
     const run = findRun("diagnostics-versions");
     assert.deepEqual(run.totals, { ok: 1, warn: 0, error: 1 });
     assert.deepEqual(run.sources, [
-        { source: "dibk/ig-v3", ok: 1, warn: 0, error: 0 },
+        { source: "dibk/ig-v5", ok: 1, warn: 0, error: 0 },
         { source: "dibk/ko-v2", ok: 0, warn: 0, error: 1 }
     ]);
     assert.deepEqual(run.issues, [

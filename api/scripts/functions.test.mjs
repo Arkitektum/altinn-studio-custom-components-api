@@ -571,28 +571,28 @@ function appsDeclaring(dataType) {
 }
 
 test("keys main form examples on the app, so two apps sharing a data type keep their own", async () => {
-    // fa-v3 and fa-v5 are both filed under FA and hold different files. Keyed on the data type alone, one of them
-    // was being shown the other's examples.
+    // varselplanoppstart-v3 and varselplanoppstart-v4 are both filed under Planvarsel and hold different files.
+    // Keyed on the data type alone, one of them was being shown the other's examples.
     stubExampleSources({
         apps: [
-            { appId: "dibk/fa-v3", mainFormId: "FA" },
-            { appId: "dibk/fa-v5", mainFormId: "FA" }
+            { appId: "dibk/varselplanoppstart-v3", mainFormId: "Planvarsel" },
+            { appId: "dibk/varselplanoppstart-v4", mainFormId: "Planvarsel" }
         ],
         xmlByApp: {
-            "dibk/fa-v3": [{ name: "Standard", contents: xml("v3 standard") }],
-            "dibk/fa-v5": [
-                { name: "Standard", contents: xml("v5 standard") },
-                { name: "Automatiseringskrav", contents: xml("v5 automatisering") }
+            "dibk/varselplanoppstart-v3": [{ name: "Standard", contents: xml("v3 standard") }],
+            "dibk/varselplanoppstart-v4": [
+                { name: "Standard", contents: xml("v4 standard") },
+                { name: "Automatiseringskrav", contents: xml("v4 automatisering") }
             ]
         }
     });
 
     const result = await getJsonExampleData();
 
-    assert.deepEqual(entryForApp(result, "fa-v3").files, [{ name: "Standard", lang: "nb", data: { tittel: "v3 standard" } }]);
-    assert.deepEqual(entryForApp(result, "fa-v5").files, [
-        { name: "Standard", lang: "nb", data: { tittel: "v5 standard" } },
-        { name: "Automatiseringskrav", lang: "nb", data: { tittel: "v5 automatisering" } }
+    assert.deepEqual(entryForApp(result, "varselplanoppstart-v3").files, [{ name: "Standard", lang: "nb", data: { tittel: "v3 standard" } }]);
+    assert.deepEqual(entryForApp(result, "varselplanoppstart-v4").files, [
+        { name: "Standard", lang: "nb", data: { tittel: "v4 standard" } },
+        { name: "Automatiseringskrav", lang: "nb", data: { tittel: "v4 automatisering" } }
     ]);
 });
 
@@ -637,14 +637,15 @@ test("reads from disk for an app the testmotor does not hold, stripping the pref
 });
 
 test("refuses a disk folder that two apps claim", async (t) => {
-    // A folder is named after the data type, so a folder called FA cannot say whether it is fa-v3's or fa-v5's.
-    await withExampleDir(t, { "forms/FA/01_Standard.xml": xml("whose is this?") });
+    // A folder is named after the data type, so a folder called Planvarsel cannot say whether it is
+    // varselplanoppstart-v3's or varselplanoppstart-v4's.
+    await withExampleDir(t, { "forms/Planvarsel/01_Standard.xml": xml("whose is this?") });
     stubExampleSources({ apps: [] });
 
     const result = await getJsonExampleData();
 
-    assert.deepEqual(entryForApp(result, "fa-v3").files, []);
-    assert.deepEqual(entryForApp(result, "fa-v5").files, []);
+    assert.deepEqual(entryForApp(result, "varselplanoppstart-v3").files, []);
+    assert.deepEqual(entryForApp(result, "varselplanoppstart-v4").files, []);
 });
 
 test("carries the reason on every app when the testmotor cannot be reached", async () => {
