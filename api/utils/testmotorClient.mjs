@@ -60,7 +60,7 @@ export function testmotorAppId(app) {
 /**
  * The apps the testmotor holds example data for, each with the data type its main form is filed under.
  *
- * Note that `mainFormId` is not unique: `dibk/fa-v3` and `dibk/fa-v5` are both filed under `FA` and hold different data. The app id is the key that identifies example data; the data type alone does not.
+ * Note that `mainFormId` is not unique: `dibk/varselplanoppstart-v3` and `dibk/varselplanoppstart-v4` are both filed under `Planvarsel` and hold different data. The app id is the key that identifies example data; the data type alone does not.
  *
  * @returns {Promise<Array<{appId: string, org: string, appName: string, mainFormId: string, supportsNynorsk: boolean}>>} The apps, in the order the testmotor answers them. `supportsNynorsk` says whether the app also keeps Nynorsk main form examples.
  * @throws {Error} If the testmotor could not be reached or did not answer a list.

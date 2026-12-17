@@ -1112,8 +1112,9 @@ async function readMainFormExampleFiles(app, { testmotorApps, testmotorError }) 
     }
 
     // An example folder is named after the data type rather than the app, so it can only be attributed to an app
-    // when exactly one app claims that data type. fa-v3 and fa-v5 both claim FA and hold different data, so a
-    // folder named FA answers for at most one of them and there is no way to tell which.
+    // when exactly one app claims that data type. varselplanoppstart-v3 and varselplanoppstart-v4 both claim
+    // Planvarsel and hold different data, so a folder named Planvarsel answers for at most one of them and there is no
+    // way to tell which.
     const claimants = altinnStudioApps.filter((entry) => entry.dataType === app.dataType);
     const files = claimants.length === 1 ? await readExampleFilesFromDisk(path.join(exampleDataDir(), "forms", app.dataType)) : [];
     if (files.length > 0) {
@@ -1282,8 +1283,8 @@ async function appExampleEntries(app, sources) {
  *
  * The main forms come from the FtPB testmotor rather than from disk, because it re-stamps the date fields on every
  * request and a copy committed here goes stale within a fortnight (see `api/utils/testmotorClient.mjs`). The
- * testmotor is keyed by app id, which is why an entry names the app and not only the data type: fa-v3 and fa-v5
- * are both filed under FA and hold different files.
+ * testmotor is keyed by app id, which is why an entry names the app and not only the data type:
+ * varselplanoppstart-v3 and varselplanoppstart-v4 are both filed under Planvarsel and hold different files.
  *
  * Iterating the catalogue rather than the example folders is what makes that possible. It also means an app with
  * no examples at all still gets an entry, and that an app's subforms are its own rather than those of whichever
