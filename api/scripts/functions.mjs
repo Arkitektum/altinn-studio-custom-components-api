@@ -155,7 +155,10 @@ async function fetchGiteaFileContent(appOwner, appName, filePath, options) {
     const encodedOwner = encodeURIComponent(appOwner);
     const encodedAppName = encodeURIComponent(appName);
     const encodedBranch = encodeURIComponent(giteaBranch());
-    const encodedFilePath = filePath.split("/").map((segment) => encodeURIComponent(segment)).join("/");
+    const encodedFilePath = filePath
+        .split("/")
+        .map((segment) => encodeURIComponent(segment))
+        .join("/");
     const url = `https://altinn.studio/repos/${encodedOwner}/${encodedAppName}/raw/branch/${encodedBranch}/${encodedFilePath}`;
     return fetchGiteaUrl(url, appOwner, appName, filePath, options);
 }
