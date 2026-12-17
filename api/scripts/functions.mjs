@@ -152,7 +152,11 @@ export async function getLatestPackageVersions() {
  * @throws {Error} If the fetch operation fails or the response is not OK.
  */
 async function fetchGiteaFileContent(appOwner, appName, filePath, options) {
-    const url = `https://altinn.studio/repos/${appOwner}/${appName}/raw/branch/${giteaBranch()}/${filePath}`;
+    const encodedOwner = encodeURIComponent(appOwner);
+    const encodedAppName = encodeURIComponent(appName);
+    const encodedBranch = encodeURIComponent(giteaBranch());
+    const encodedFilePath = filePath.split("/").map((segment) => encodeURIComponent(segment)).join("/");
+    const url = `https://altinn.studio/repos/${encodedOwner}/${encodedAppName}/raw/branch/${encodedBranch}/${encodedFilePath}`;
     return fetchGiteaUrl(url, appOwner, appName, filePath, options);
 }
 
