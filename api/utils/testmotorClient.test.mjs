@@ -76,7 +76,8 @@ function errorResponse(status, statusText, body = "") {
 /** What the testmotor answers for /api/altinn-app, trimmed to the shape and the cases that matter. */
 const APPS = [
     { appId: "dibk/an-v2", org: "dibk", appName: "an-v2", mainFormId: "AN", supportsNynorsk: false },
-    { appId: "dibk/fa-v3", org: "dibk", appName: "fa-v3", mainFormId: "FA", supportsNynorsk: false },
+    { appId: "dibk/varselplanoppstart-v3", org: "dibk", appName: "varselplanoppstart-v3", mainFormId: "Planvarsel", supportsNynorsk: false },
+    { appId: "dibk/varselplanoppstart-v4", org: "dibk", appName: "varselplanoppstart-v4", mainFormId: "Planvarsel", supportsNynorsk: false },
     { appId: "dibk/fa-v5", org: "dibk", appName: "fa-v5", mainFormId: "FA", supportsNynorsk: false },
     {
         appId: "dat/byggesak-samtykke-v3",
@@ -115,13 +116,13 @@ test("lists the apps the testmotor holds, with the data type each main form is f
 });
 
 test("keeps two apps sharing one data type apart", async (t) => {
-    // The reason the client is keyed on the app id at all: fa-v3 and fa-v5 are both filed under FA and hold
-    // different data, so collapsing them onto the data type loses one of them.
+    // The reason the client is keyed on the app id at all: varselplanoppstart-v3 and varselplanoppstart-v4 are both
+    // filed under Planvarsel and hold different data, so collapsing them onto the data type loses one of them.
     stubFetch(t, () => jsonResponse(APPS));
 
     const apps = await fetchTestmotorApps();
-    const filedUnderFa = apps.filter((app) => app.mainFormId === "FA").map((app) => app.appId);
-    assert.deepEqual(filedUnderFa, ["dibk/fa-v3", "dibk/fa-v5"]);
+    const filedUnderPlanvarsel = apps.filter((app) => app.mainFormId === "Planvarsel").map((app) => app.appId);
+    assert.deepEqual(filedUnderPlanvarsel, ["dibk/varselplanoppstart-v3", "dibk/varselplanoppstart-v4"]);
 });
 
 test("drops an app entry that names no app or no data type", async (t) => {
@@ -222,14 +223,14 @@ test("reuses one request for repeated calls", async (t) => {
 });
 
 test("caches each app separately", async (t) => {
-    const urls = stubFetch(t, (url) => jsonResponse(xmlAnswer(url.endsWith("fa-v5") ? FA_V5_FILES : [{ name: "Standard", contents: "<v3/>" }])));
+    const urls = stubFetch(t, (url) => jsonResponse(xmlAnswer(url.endsWith("fa-v5") ? FA_V5_FILES : [{ name: "Standard", contents: "<an/>" }])));
 
-    const v5 = await fetchTestmotorFormXml("dibk/fa-v5");
-    const v3 = await fetchTestmotorFormXml("dibk/fa-v3");
+    const fa = await fetchTestmotorFormXml("dibk/fa-v5");
+    const an = await fetchTestmotorFormXml("dibk/an-v2");
 
     assert.equal(urls.length, 2);
-    assert.equal(v5.length, 4);
-    assert.deepEqual(v3, [{ name: "Standard", contents: "<v3/>" }]);
+    assert.equal(fa.length, 4);
+    assert.deepEqual(an, [{ name: "Standard", contents: "<an/>" }]);
 });
 
 test("shares one request between concurrent callers", async (t) => {
