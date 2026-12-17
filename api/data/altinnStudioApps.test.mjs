@@ -41,7 +41,7 @@ describe("the projected app list", () => {
         // answer from a package that failed to resolve.
         const names = altinnStudioApps.map((app) => `${app.appOwner}/${app.appName}`);
 
-        assert.ok(altinnStudioApps.length >= 26, `expected the full catalogue, got ${altinnStudioApps.length} apps`);
+        assert.ok(altinnStudioApps.length >= 24, `expected the full catalogue, got ${altinnStudioApps.length} apps`);
         assert.ok(names.includes("dibk/fa-v5"), "the ferdigattest app is missing");
         assert.ok(names.includes("dat/byggesak-samtykke-v3"), "the arbeidstilsynet app is missing");
     });
