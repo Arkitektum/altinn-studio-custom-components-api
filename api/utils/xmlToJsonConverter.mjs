@@ -3,7 +3,7 @@ import { XMLParser } from "fast-xml-parser";
 import { createRequire } from "node:module";
 
 // Utils
-import { externalSchemaReferences, extractValueKinds, typedValue } from "./xsdValueTypes.mjs";
+import { externalSchemaReferences, extractValueKinds, repeatingElements, typedValue } from "./xsdValueTypes.mjs";
 
 /**
  * libxmljs2, loaded the first time XML is actually handled rather than when this module is imported.
@@ -27,36 +27,9 @@ function libxml() {
 }
 
 /**
- * Extracts the dot-separated paths of all elements in an XSD document that are defined as arrays.
- * An element is considered an array if its `maxOccurs` attribute is set to "unbounded" or a value greater than 1.
- *
- * @param {Object} xsdDoc - The parsed XSD document, expected to support XPath queries and element traversal.
- * @returns {Set<string>} A set of dot-separated string paths representing the location of array elements in the schema.
- */
-function extractArrayPaths(xsdDoc) {
-    const arrayPaths = new Set();
-    const elements = xsdDoc.find("//*[local-name()='element' and (@maxOccurs='unbounded' or number(@maxOccurs) > 1)]");
-    for (const el of elements) {
-        const path = [];
-        let current = el;
-        while (current) {
-            if (current.name() === "element" && current.attr("name")) {
-                path.unshift(current.attr("name").value());
-            }
-            current = current.parent();
-            if (!current || current.name() === "schema") break;
-        }
-        if (path.length) {
-            arrayPaths.add(path.join("."));
-        }
-    }
-    return arrayPaths;
-}
-
-/**
  * @typedef {Object} CompiledXmlSchema
  * @property {Object} document - The parsed XSD, reused for every file validated against it.
- * @property {string[]} arrayPaths - Dot-separated paths of the elements the schema allows more than one of.
+ * @property {(path: string) => boolean} repeats - Whether the schema allows more than one of the element at a path.
  * @property {Map<string, "number" | "boolean">} valueKinds - Dot-separated paths of the elements the schema types as
  *   numbers or booleans. Every other element holds text.
  */
@@ -64,8 +37,8 @@ function extractArrayPaths(xsdDoc) {
 /**
  * Parses an XSD once, so the files validated against it don't each pay for it.
  *
- * A data type's examples all share one schema, and parsing it is the expensive half of the work, along with walking
- * it for `maxOccurs`. Separating the schema from the file means both happen once per data type, not once per file.
+ * A data type's examples all share one schema, and parsing it is the expensive half of the work, along with reading
+ * its types. Separating the schema from the file means both happen once per data type, not once per file.
  *
  * The parsed document is reused across validations, which is safe: validating reads the schema, it does not consume
  * it. It holds native memory for as long as it is referenced, so callers should let it go once their files are done
@@ -82,7 +55,7 @@ export function compileXmlSchema(xsdContent) {
         throw new Error(`it refers to other schema files (${references.join(", ")}), which are not read`);
     }
     const document = libxml().parseXml(xsdContent);
-    return { document, arrayPaths: [...extractArrayPaths(document)], valueKinds: extractValueKinds(xsdContent) };
+    return { document, repeats: repeatingElements(xsdContent), valueKinds: extractValueKinds(xsdContent) };
 }
 
 /**
@@ -106,8 +79,7 @@ export function convertXmlToJson(xmlContent, schema) {
         throw new Error(`XML does not conform to XSD:\n${validationMessages}`);
     }
 
-    const arrayPathList = schema.arrayPaths;
-    const valueKinds = schema.valueKinds;
+    const { repeats, valueKinds } = schema;
 
     const parser = new XMLParser({
         ignoreAttributes: true,
@@ -119,24 +91,8 @@ export function convertXmlToJson(xmlContent, schema) {
             const kind = valueKinds.get(jpath);
             return kind ? typedValue(value, kind) : undefined;
         },
-
-        isArray: (tagName, jpath) => {
-            // Example jpath: Order.Item or Order.Item.Sku
-            const normalized = jpath.split(".");
-
-            return arrayPathList.some((xsdPath) => {
-                const xsdParts = xsdPath.split(".");
-                if (xsdParts.length > normalized.length) return false;
-
-                // compare suffix
-                for (let i = 1; i <= xsdParts.length; i++) {
-                    if (xsdParts[xsdParts.length - i] !== normalized[normalized.length - i]) {
-                        return false;
-                    }
-                }
-                return true;
-            });
-        }
+        // One occurrence of an element that can repeat is a list of one, as in the app's data model.
+        isArray: (_tagName, jpath) => repeats(jpath)
     });
 
     const parsed = parser.parse(xmlContent);

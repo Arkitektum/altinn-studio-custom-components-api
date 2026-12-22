@@ -167,11 +167,27 @@ test("reuses one compiled schema across files, including after one of them fails
     assert.deepEqual(convertXmlToJson(xml({ vedlegg: ["c.pdf"] }), schema).vedlegg, [{ filnavn: "c.pdf" }]);
 });
 
-test("reports the array paths it found, so a schema is scanned once rather than once per file", () => {
-    const schema = compileXmlSchema(XSD);
+test("reads a named type's repeating element as a list only where that type is used", () => {
+    // Altinn Studio writes named types, and the same element name repeats in one of them and not in another.
+    const schema = compileXmlSchema(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="skjema">
+            <xs:complexType>
+                <xs:sequence>
+                    <xs:element name="beskrivelse" type="xs:string" />
+                    <xs:element name="krav" type="Krav" />
+                </xs:sequence>
+            </xs:complexType>
+        </xs:element>
+        <xs:complexType name="Krav">
+            <xs:sequence>
+                <xs:element name="beskrivelse" type="xs:string" maxOccurs="unbounded" />
+            </xs:sequence>
+        </xs:complexType>
+    </xs:schema>`);
 
-    // Dot-separated and rooted at the top-level element, which is how the parser's jpath arrives for comparison.
-    assert.deepEqual([...schema.arrayPaths].sort(), ["skjema.merknad", "skjema.vedlegg"]);
+    const data = convertXmlToJson("<skjema><beskrivelse>En</beskrivelse><krav><beskrivelse>To</beskrivelse></krav></skjema>", schema);
+
+    assert.deepEqual(data, { beskrivelse: "En", krav: { beskrivelse: ["To"] } });
 });
 
 test("reports the paths the schema types as numbers and booleans", () => {

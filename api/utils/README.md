@@ -19,6 +19,6 @@ Helpers used by [`app.mjs`](../app.mjs), the getters in [`scripts/functions.mjs`
 | `stripJsonComments.mjs`         | Removes `//` comments from JSON                                                                                                        |
 | `testmotorClient.mjs`           | This repository's setup of `@arkitektum/ftpb-testmotor-client`: the testmotor URL (`TESTMOTOR_URL`) and the functions the getters call |
 | `xmlToJsonConverter.mjs`        | Validates example XML against an app's XSD and converts it to JSON                                                                     |
-| `xsdValueTypes.mjs`             | Reads an XSD: which values are numbers or booleans, and its fields for the subform data model comparison                               |
+| `xsdValueTypes.mjs`             | Reads an XSD: which values are numbers or booleans, which elements repeat, and its fields for the subform data model comparison        |
 
 Tests sit next to each file as `<name>.test.mjs`.

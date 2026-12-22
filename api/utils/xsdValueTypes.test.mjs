@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { externalSchemaReferences, extractFields, extractValueKinds, typedValue } from "./xsdValueTypes.mjs";
+import { externalSchemaReferences, extractFields, extractValueKinds, repeatingElements, typedValue } from "./xsdValueTypes.mjs";
 
 /**
  * Shaped like the schemas Altinn Studio generates: one root element typed by a named complex type, the rest declared
@@ -433,4 +433,71 @@ test("ends a type that extends itself, directly or through another", () => {
             .sort(),
         ["x", "y"]
     );
+});
+
+/** A schema where named types, references and a type that contains itself decide what repeats. */
+const REPEATING_XSD = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="skjema" type="Skjema" />
+    <xs:complexType name="Skjema">
+        <xs:sequence>
+            <xs:element name="navn" type="xs:string" />
+            <xs:element name="tre" type="xs:string" minOccurs="0" maxOccurs="3" />
+            <xs:element name="ingen" type="xs:string" minOccurs="0" maxOccurs="0" />
+            <xs:element name="krav" type="Krav" maxOccurs="unbounded" />
+            <xs:element name="gruppe" type="Gruppe" />
+            <xs:element ref="part" maxOccurs="unbounded" />
+            <xs:element name="utvidet" type="Utvidet" />
+        </xs:sequence>
+    </xs:complexType>
+    <xs:complexType name="Krav">
+        <xs:sequence><xs:element name="navn" type="xs:string" maxOccurs="unbounded" /></xs:sequence>
+    </xs:complexType>
+    <xs:complexType name="Gruppe">
+        <xs:sequence>
+            <xs:element name="navn" type="xs:string" />
+            <xs:element name="undergruppe" type="Gruppe" minOccurs="0" maxOccurs="unbounded" />
+        </xs:sequence>
+    </xs:complexType>
+    <xs:complexType name="Utvidet">
+        <xs:complexContent>
+            <xs:extension base="Krav"><xs:sequence><xs:element name="tillegg" type="xs:string" /></xs:sequence></xs:extension>
+        </xs:complexContent>
+    </xs:complexType>
+    <xs:element name="part">
+        <xs:complexType><xs:sequence><xs:element name="navn" type="xs:string" /><xs:element name="epost" type="xs:string" maxOccurs="2" /></xs:sequence></xs:complexType>
+    </xs:element>
+</xs:schema>`;
+
+test("reads which elements repeat, bounded or not", () => {
+    const repeats = repeatingElements(REPEATING_XSD);
+    assert.equal(repeats("skjema.krav"), true);
+    assert.equal(repeats("skjema.tre"), true);
+    for (const path of ["skjema", "skjema.navn", "skjema.ingen", "skjema.gruppe"]) assert.equal(repeats(path), false, path);
+});
+
+test("reads a repeating element of a named type only where that type is used", () => {
+    const repeats = repeatingElements(REPEATING_XSD);
+    assert.equal(repeats("skjema.krav.navn"), true);
+    assert.equal(repeats("skjema.utvidet.navn"), true);
+    for (const path of ["skjema.navn", "skjema.gruppe.navn", "skjema.part.navn", "skjema.utvidet.tillegg"]) assert.equal(repeats(path), false, path);
+});
+
+test("reads a reference's occurrence where it is used, not where the element is declared", () => {
+    const repeats = repeatingElements(REPEATING_XSD);
+    assert.equal(repeats("skjema.part"), true);
+    assert.equal(repeats("part"), false);
+    // What the referenced element holds is read from its declaration.
+    assert.equal(repeats("skjema.part.epost"), true);
+});
+
+test("reads a type that contains itself at any depth", () => {
+    const repeats = repeatingElements(REPEATING_XSD);
+    assert.equal(repeats("skjema.gruppe.undergruppe.undergruppe.undergruppe"), true);
+    assert.equal(repeats("skjema.gruppe.undergruppe.undergruppe.navn"), false);
+});
+
+test("says no path repeats that the schema does not have", () => {
+    const repeats = repeatingElements(REPEATING_XSD);
+    for (const path of ["", "krav", "skjema.ukjent", "skjema.ukjent.krav", "skjema.navn.krav"]) assert.equal(repeats(path), false, path);
+    assert.equal(repeatingElements("<ikke-et-skjema />")("skjema"), false);
 });

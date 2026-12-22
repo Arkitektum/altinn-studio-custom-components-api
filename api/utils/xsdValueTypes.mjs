@@ -272,6 +272,43 @@ export function extractValueKinds(xsdContent) {
 }
 
 /**
+ * Says, for an XSD, which elements an Altinn app's data model holds as lists: those the schema allows more than one of.
+ *
+ * Each path is followed from the root through the types the schema gives the elements on it, so a repeating element in a
+ * named type repeats only where that type is used, and not wherever another element has the same name. An element's
+ * occurrence is read where it is used, so a reference can repeat an element that does not repeat where it is declared.
+ * Paths are followed as they are asked about, so a type that contains itself is answered at any depth.
+ *
+ * @param {string} xsdContent - The XSD schema content as a string.
+ * @returns {(path: string) => boolean} Whether the element at a dot-separated path, starting at the root element as in
+ *   `extractValueKinds`, may occur more than once. False for a path the schema does not have.
+ */
+export function repeatingElements(xsdContent) {
+    const schemaNode = xsdParser.parse(xsdContent).schema?.[0];
+    const index = indexSchema(schemaNode ?? {});
+    const resolved = new Map();
+
+    const childElementsOf = (declaration) => {
+        const complexType = declaration.complexType?.[0] ?? index.complexTypes.get(localName(declaration.type));
+        return complexType ? complexTypeContent(complexType, index).childElements : [];
+    };
+    const resolve = (path) => {
+        if (!resolved.has(path)) {
+            const end = path.lastIndexOf(".");
+            const parent = end === -1 ? undefined : resolve(path.slice(0, end));
+            const candidates = end === -1 ? (schemaNode?.element ?? []) : parent ? childElementsOf(parent.declaration) : [];
+            const name = path.slice(end + 1);
+            const element = candidates.find((candidate) => (candidate.name ?? localName(candidate.ref)) === name);
+            const declaration = element?.ref ? index.elements.get(name) : element;
+            const maxOccurs = occurs(element?.maxOccurs);
+            resolved.set(path, declaration && { declaration, repeats: maxOccurs === "unbounded" || maxOccurs > 1 });
+        }
+        return resolved.get(path);
+    };
+    return (path) => resolve(path)?.repeats === true;
+}
+
+/**
  * @typedef {Object} XsdField
  * @property {string} path - Dot-separated from below the root element, the way a layout's `dataModelBindings` name a
  *   field. An attribute is named like an element, as Altinn's data model holds it.
