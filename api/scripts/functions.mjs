@@ -6,7 +6,7 @@ import altinnStudioApps from "../data/altinnStudioApps.mjs";
 import packageSources from "../data/packageSources.mjs";
 
 // Utils
-import { BodyTooLargeError, readBoundedJson, readBoundedText } from "../utils/boundedBody.mjs";
+import { BodyTooLargeError, readBoundedBytes, readBoundedJson, readBoundedText } from "../utils/boundedBody.mjs";
 import { compileXmlSchema, convertXmlToJson } from "../utils/xmlToJsonConverter.mjs";
 import { exampleDataDir, readExampleFilesFromDisk } from "../utils/exampleFiles.mjs";
 import { extractNugetPackageVersion, latestStableVersion } from "../utils/nugetPackageVersion.mjs";
@@ -148,6 +148,8 @@ export async function getLatestPackageVersions() {
  * @param {boolean} [options.optional=false] - Set when a missing file is either expected (not every app ships a
  *   nynorsk resource file) or already reported by the caller with better context. A 404 is then recorded as progress
  *   instead of a warning, so the report only warns about files that are actually supposed to be there.
+ * @param {boolean} [options.asStored=false] - Set to get the file exactly as it is stored. A `.json` file is otherwise
+ *   made ready to parse: its comments and a byte order mark are left out.
  * @returns {Promise<string|null>} The content of the requested file, or null when it is not there (a 404).
  * @throws {Error} If the fetch operation fails or the response is not OK.
  */
@@ -206,7 +208,7 @@ async function fetchGiteaFolder(appOwner, appName, folderPath, options) {
  * @returns {Promise<string|null>} The answer, or null for a 404.
  * @throws {Error} If the fetch operation fails or the response is not OK.
  */
-async function fetchGiteaUrl(url, appOwner, appName, filePath, { optional = false } = {}) {
+async function fetchGiteaUrl(url, appOwner, appName, filePath, { optional = false, asStored = false } = {}) {
     const token = process.env.GITEA_TOKEN;
     // Fail fast with a clear message when the token is missing. Without it Altinn Studio returns an HTML login page,
     // which otherwise surfaces later as a confusing "Premature end of data in tag div" XML parse error.
@@ -240,6 +242,10 @@ async function fetchGiteaUrl(url, appOwner, appName, filePath, { optional = fals
                 // No severity marker in the message: it is reported as the detail of whichever event the caller records.
                 // The status stays in it because the catch below reads a 5xx or a 429 from it as a transient failure.
                 throw new Error(`Failed to fetch ${filePath} (status ${response.status}) from ${url}`);
+            }
+            if (asStored) {
+                // Decoded from the bytes, since a text decoder leaves out a byte order mark.
+                return (await readBoundedBytes(response)).toString("utf8");
             }
             let content = await readBoundedText(response);
 
@@ -641,7 +647,8 @@ export async function getAppResourceFileText(appOwner, appName, language) {
         return null;
     }
     return fetchGiteaFileContent(trackedApp.appOwner, trackedApp.appName, `App/config/texts/resource.${trackedLanguage}.json`, {
-        optional: true
+        optional: true,
+        asStored: true
     });
 }
 

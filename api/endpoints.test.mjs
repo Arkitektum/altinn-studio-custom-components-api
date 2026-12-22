@@ -54,7 +54,7 @@ function stubUpstreams(respond = () => null) {
             return { ok: false, status: 404, statusText: "Not Found", text: async () => "" };
         }
         const serialized = typeof body === "string" ? body : JSON.stringify(body);
-        return { ok: true, status: 200, statusText: "OK", text: async () => serialized, json: async () => body };
+        return new Response(serialized);
     };
     return urls;
 }
@@ -337,6 +337,13 @@ describe("an app's own resource file", () => {
         assert.equal(response.headers.get("x-content-type-options"), "nosniff");
         assert.equal(response.headers.get("access-control-allow-origin"), "http://localhost:9000");
         assert.deepEqual(urls, [`https://altinn.studio/repos/${appOwner}/${appName}/raw/branch/master/App/config/texts/resource.nb.json`]);
+    });
+
+    it("keeps a byte order mark and comments, which the file it is replaced with would otherwise lose", async () => {
+        const commented = `\uFEFF${stored.replace('"language"', '// Tekster for skjemaet\n  "language"')}`;
+        stubUpstreams(() => commented);
+        const response = await originalFetch(`${base}/api/appResourceFile/${appOwner}/${appName}/nb`);
+        assert.equal(Buffer.from(await response.arrayBuffer()).toString("utf8"), commented);
     });
 
     it("answers 404 without asking Altinn Studio for an app that is not tracked or a language that is not supported", async () => {
