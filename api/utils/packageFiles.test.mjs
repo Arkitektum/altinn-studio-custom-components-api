@@ -47,6 +47,8 @@ const tarball = gzipSync(
         { name: "package/dist/main.js", content: "console.log('old');" },
         { name: "package/dist/main.css", content: "body{}" },
         { name: "package/dist/resource.nb.json", content: '{"resources":[]}' },
+        { name: "package/dist/resource.nn.json", content: '{"resources":[]}' },
+        { name: "package/dist/resource.en.json", content: '{"resources":[]}' },
         { name: "package/dist/426ca03d8326dfb4cbd7.woff2", content: "font" },
         { name: "package/dist/layout.schema.json", content: "{}" },
         { name: "package/dist/nested/main.js", content: "not this one" }
@@ -89,12 +91,21 @@ describe("isPackageVersion", () => {
 });
 
 describe("isServedPackageFile", () => {
-    it("serves the bundle, its styles, the nb text resources and hashed fonts", () => {
-        for (const name of ["main.js", "main.css", "resource.nb.json", "426ca03d8326dfb4cbd7.woff2"])
+    it("serves the bundle, its styles, the text resources in each language and hashed fonts", () => {
+        for (const name of ["main.js", "main.css", "resource.nb.json", "resource.nn.json", "resource.en.json", "426ca03d8326dfb4cbd7.woff2"])
             assert.equal(isServedPackageFile(name), true, name);
     });
     it("serves nothing else", () => {
-        for (const name of ["resources.json", "layout.schema.json", "main.js.map", "../main.js", "x.woff2", "package.json"]) {
+        for (const name of [
+            "resources.json",
+            "resource.de.json",
+            "resource.json",
+            "layout.schema.json",
+            "main.js.map",
+            "../main.js",
+            "x.woff2",
+            "package.json"
+        ]) {
             assert.equal(isServedPackageFile(name), false, name);
         }
     });
@@ -127,7 +138,14 @@ describe("fetchPackageFiles", () => {
         const urls = stubRegistry();
         const files = await fetchPackageFiles("17.0.0");
         assert.deepEqual(urls, ["https://registry.npmjs.org/@arkitektum%2Faltinn-studio-custom-components/17.0.0", tarballUrl]);
-        assert.deepEqual([...files.keys()].sort(), ["426ca03d8326dfb4cbd7.woff2", "main.css", "main.js", "resource.nb.json"]);
+        assert.deepEqual([...files.keys()].sort(), [
+            "426ca03d8326dfb4cbd7.woff2",
+            "main.css",
+            "main.js",
+            "resource.en.json",
+            "resource.nb.json",
+            "resource.nn.json"
+        ]);
         assert.equal(files.get("main.js").toString(), "console.log('old');");
     });
     it("refuses a tarball that does not match the integrity npm publishes", async () => {

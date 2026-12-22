@@ -69,7 +69,7 @@ An answer that is only partial because a fetch failed for a reason that may pass
 
 ### Package files
 
-`/api/packageFiles/<version>/<file>` serves `main.js`, `main.css`, `resource.nb.json` and the hashed `.woff2` fonts older versions keep beside their styles, for a full version number such as `17.2.0`. Anything else is a 404 before npm is asked. The version's tarball is read from the npm registry once (`api/utils/packageFiles.mjs`): its metadata must name a tarball on `registry.npmjs.org` with a sha512 integrity, the download is bounded, and it is refused unless it matches that integrity. The files of the last five versions asked for are kept with no expiry and answered as `immutable`. A version npm does not have is a 404, and npm being unreachable is a 502.
+`/api/packageFiles/<version>/<file>` serves `main.js`, `main.css`, `resource.nb.json`, `resource.nn.json`, `resource.en.json` and the hashed `.woff2` fonts older versions keep beside their styles, for a full version number such as `17.2.0`. Anything else is a 404 before npm is asked. The version's tarball is read from the npm registry once (`api/utils/packageFiles.mjs`): its metadata must name a tarball on `registry.npmjs.org` with a sha512 integrity, the download is bounded, and it is refused unless it matches that integrity. The files of the last five versions asked for are kept with no expiry and answered as `immutable`. A version npm does not have is a 404, and npm being unreachable is a 502.
 
 ## 3. Source layout
 

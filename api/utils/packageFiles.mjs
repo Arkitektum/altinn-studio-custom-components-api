@@ -45,13 +45,13 @@ export function isPackageVersion(version) {
 
 /**
  * Whether a file in the package's dist folder is one the preview loads: the bundle, its styles, the default text
- * resources, and the fonts older versions keep beside the styles under a content hash.
+ * resources in each language, and the fonts older versions keep beside the styles under a content hash.
  *
  * @param {string} fileName
  * @returns {boolean}
  */
 export function isServedPackageFile(fileName) {
-    return /^(?:main\.js|main\.css|resource\.nb\.json|[0-9a-f]{20}\.woff2)$/.test(String(fileName));
+    return /^(?:main\.js|main\.css|resource\.(?:nb|nn|en)\.json|[0-9a-f]{20}\.woff2)$/.test(String(fileName));
 }
 
 /**
